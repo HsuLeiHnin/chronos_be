@@ -1,0 +1,163 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String?
+  email        String   @unique
+  passwordHash String?
+  googleId     String?  @unique
+  // Bumped on password reset or "log out everywhere"; tokens issued before are rejected.
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  passwordResetTokens PasswordResetToken[]
+  events              Event[]
+  bookings            Booking[]
+
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  @@map("password_reset_tokens")
+}
+
+enum EventCategory {
+  FLIGHT
+  STAY
+  DINING
+  TRIP
+  OTHER
+}
+
+model Event {
+  id              String        @id @default(uuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  description     String?
+  location        String?
+  category        EventCategory @default(OTHER)
+  startTime       DateTime
+  endTime         DateTime
+  // Minutes before startTime the app should remind the user. Null = no reminder.
+  reminderMinutes Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  booking Booking? @relation("EventBooking")
+
+  @@index([userId, startTime])
+  @@map("events")
+}
+
+model Restaurant {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  address        String?
+  neighborhood   String?
+  city           String?
+  cuisine        String?
+  // Extra labels used for filter chips, e.g. "Riverside", "Seafood".
+  tags           String[] @default([])
+  popularDishes  String[] @default([])
+  // Seating areas a guest can ask for, e.g. "Riverside", "Indoor", "Bar".
+  seatingOptions String[] @default([])
+  priceRange     Int?
+  rating         Float?
+  reviewCount    Int      @default(0)
+  imageUrl       String?
+  // "HH:mm", local to the restaurant.
+  opensAt        String?
+  closesAt       String?
+  createdAt      DateTime @default(now())
+
+  timeSlots TimeSlot[]
+  bookings  RestaurantBooking[]
+
+  @@map("restaurants")
+}
+
+// One bookable time at a restaurant. Capacity is counted in seats (guests).
+model TimeSlot {
+  id           String     @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  date         DateTime
+  capacity     Int        @default(0)
+  booked       Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  bookings RestaurantBooking[]
+
+  @@unique([restaurantId, date])
+  @@index([date])
+  @@map("time_slots")
+}
+
+enum BookingType {
+  RESTAURANT
+  HOTEL
+  FLIGHT
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+// Shared by every kind of booking. Kind-specific data lives in a detail table
+// (RestaurantBooking today; hotel and flight tables can be added the same way).
+model Booking {
+  id               String        @id @default(uuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type             BookingType
+  status           BookingStatus @default(CONFIRMED)
+  confirmationId   String        @unique
+  guestName        String?
+  guestPhone       String?
+  specialRequest   String?
+  // Free cancellation is promised until this time.
+  cancellableUntil DateTime?
+  eventId          String?       @unique
+  event            Event?        @relation("EventBooking", fields: [eventId], references: [id], onDelete: SetNull)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  restaurantBooking RestaurantBooking?
+
+  @@index([userId])
+  @@map("bookings")
+}
+
+model RestaurantBooking {
+  bookingId    String     @id
+  booking      Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  timeSlotId   String
+  timeSlot     TimeSlot   @relation(fields: [timeSlotId], references: [id], onDelete: Cascade)
+  partySize    Int
+  seating      String?
+
+  @@index([restaurantId])
+  @@index([timeSlotId])
+  @@map("restaurant_bookings")
+}

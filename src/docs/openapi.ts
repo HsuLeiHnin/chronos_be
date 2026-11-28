@@ -1,0 +1,610 @@
+import { config } from '../config/app.config';
+
+// Hand-written OpenAPI 3.0 spec. Keep it in sync with the routes/controllers.
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+
+const jsonBody = (schema: object, required = true) => ({
+  required,
+  content: { 'application/json': { schema } },
+});
+
+const ok = (description: string, schema: object) => ({
+  description,
+  content: { 'application/json': { schema } },
+});
+
+const error = (description: string) => ({
+  description,
+  content: { 'application/json': { schema: ref('Error') } },
+});
+
+const success = (extra: Record<string, object> = {}) => ({
+  type: 'object',
+  properties: { success: { type: 'boolean', example: true }, ...extra },
+});
+
+const message = (example: string) => ({ type: 'string', example });
+
+const idParam = (description: string) => ({
+  name: 'id',
+  in: 'path',
+  required: true,
+  description,
+  schema: { type: 'string', format: 'uuid' },
+});
+
+const authed = [{ bearerAuth: [] }];
+
+export const openApiSpec = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Chronos API',
+    version: '1.0.0',
+    description:
+      'Backend for Chronos: calendar events, mock restaurant bookings and an AI assistant. ' +
+      'Log in via `/auth/login`, then click **Authorize** and paste the returned token.',
+  },
+  servers: [{ url: `http://localhost:${config.port}`, description: 'Local development' }],
+  tags: [
+    { name: 'Auth' },
+    { name: 'Users' },
+    { name: 'Events' },
+    { name: 'Restaurants' },
+    { name: 'Bookings' },
+    { name: 'AI' },
+    { name: 'System' },
+  ],
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+    },
+    schemas: {
+      Error: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean', example: false },
+          message: { type: 'string', example: 'Something went wrong' },
+        },
+      },
+      Token: success({ token: { type: 'string', description: 'JWT access token' } }),
+      User: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          name: { type: 'string', nullable: true, example: 'Maya Chen' },
+          email: { type: 'string', format: 'email' },
+          googleId: { type: 'string', nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      Event: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          userId: { type: 'string', format: 'uuid' },
+          title: { type: 'string' },
+          description: { type: 'string', nullable: true, example: 'Table for 2 · Riverside' },
+          location: { type: 'string', nullable: true, example: 'Rua dos Remédios 197, Alfama' },
+          category: { $ref: '#/components/schemas/EventCategory' },
+          startTime: { type: 'string', format: 'date-time' },
+          endTime: { type: 'string', format: 'date-time' },
+          reminderMinutes: { type: 'integer', nullable: true, description: 'Minutes before startTime to remind the user' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      EventCategory: {
+        type: 'string',
+        enum: ['FLIGHT', 'STAY', 'DINING', 'TRIP', 'OTHER'],
+        description: 'Drives the calendar colour dots. Dining events are created automatically for restaurant bookings.',
+      },
+      EventInput: {
+        type: 'object',
+        required: ['title', 'startTime', 'endTime'],
+        properties: {
+          title: { type: 'string', example: 'Team lunch' },
+          description: { type: 'string' },
+          location: { type: 'string' },
+          category: { ...ref('EventCategory'), description: 'Defaults to OTHER' },
+          startTime: { type: 'string', format: 'date-time' },
+          endTime: { type: 'string', format: 'date-time', description: 'Must be after startTime' },
+          reminderMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
+        },
+      },
+      TimeSlot: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          restaurantId: { type: 'string', format: 'uuid' },
+          date: { type: 'string', format: 'date-time' },
+          capacity: { type: 'integer', description: 'Total seats' },
+          booked: { type: 'integer', description: 'Seats already booked' },
+          remaining: { type: 'integer', description: 'capacity - booked' },
+          bookable: {
+            type: 'boolean',
+            description: 'Enough seats for the requested `partySize` (default 1) and the slot is in the future',
+          },
+        },
+      },
+      Restaurant: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          name: { type: 'string', example: 'Cantina 197' },
+          description: { type: 'string', nullable: true },
+          address: { type: 'string', nullable: true },
+          neighborhood: { type: 'string', nullable: true, example: 'Alfama' },
+          city: { type: 'string', nullable: true, example: 'Lisbon' },
+          cuisine: { type: 'string', nullable: true, example: 'Portuguese' },
+          tags: { type: 'array', items: { type: 'string' }, example: ['Riverside'] },
+          popularDishes: { type: 'array', items: { type: 'string' } },
+          seatingOptions: { type: 'array', items: { type: 'string' }, example: ['Riverside', 'Indoor', 'Bar'] },
+          priceRange: { type: 'integer', minimum: 1, maximum: 4, nullable: true },
+          rating: { type: 'number', nullable: true, example: 4.6 },
+          reviewCount: { type: 'integer', example: 1200 },
+          imageUrl: { type: 'string', nullable: true },
+          opensAt: { type: 'string', nullable: true, example: '12:00', description: 'HH:mm, local to the restaurant' },
+          closesAt: { type: 'string', nullable: true, example: '23:00' },
+        },
+      },
+      RestaurantWithSlots: {
+        allOf: [
+          ref('Restaurant'),
+          { type: 'object', properties: { timeSlots: { type: 'array', items: ref('TimeSlot') } } },
+        ],
+      },
+      RestaurantBooking: {
+        type: 'object',
+        properties: {
+          restaurantId: { type: 'string', format: 'uuid' },
+          timeSlotId: { type: 'string', format: 'uuid' },
+          partySize: { type: 'integer' },
+          seating: { type: 'string', nullable: true },
+          restaurant: ref('Restaurant'),
+          timeSlot: ref('TimeSlot'),
+        },
+      },
+      Booking: {
+        type: 'object',
+        description: 'Shared booking fields. Type-specific details are in the matching nested object.',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          userId: { type: 'string', format: 'uuid' },
+          type: { type: 'string', enum: ['RESTAURANT', 'HOTEL', 'FLIGHT'] },
+          status: { type: 'string', enum: ['CONFIRMED', 'CANCELLED'] },
+          confirmationId: { type: 'string', example: 'BK-1A2B3C4D' },
+          guestName: { type: 'string', nullable: true },
+          guestPhone: { type: 'string', nullable: true },
+          specialRequest: { type: 'string', nullable: true },
+          cancellableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Free cancellation until this time' },
+          eventId: { type: 'string', format: 'uuid', nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+          event: { ...ref('Event'), nullable: true },
+          restaurantBooking: { ...ref('RestaurantBooking'), nullable: true, description: 'Present when type is RESTAURANT' },
+        },
+      },
+      AIAction: {
+        type: 'object',
+        description: 'A change the assistant proposes. Nothing happens until it is confirmed via /ai/confirm.',
+        properties: {
+          actionId: { type: 'string', format: 'uuid' },
+          type: {
+            type: 'string',
+            enum: ['create_event', 'cancel_event', 'search_and_book_restaurant', 'cancel_booking'],
+          },
+          summary: { type: 'string', example: 'Book a table for 2 at Cantina 197 on Fri 28 Nov, 20:00', description: 'Text for the confirm card' },
+          status: { type: 'string', enum: ['pending', 'confirmed', 'rejected', 'completed'] },
+          expiresAt: { type: 'string', format: 'date-time', description: 'Confirm before this time (15 minutes)' },
+        },
+      },
+    },
+  },
+  paths: {
+    '/health': {
+      get: {
+        tags: ['System'],
+        summary: 'Health check',
+        responses: {
+          200: ok('Service is up', {
+            type: 'object',
+            properties: {
+              status: { type: 'string', example: 'ok' },
+              timestamp: { type: 'string', format: 'date-time' },
+            },
+          }),
+        },
+      },
+    },
+
+    // ---- Auth ----
+    '/auth/register': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Create an account with name, email and password',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['name', 'email', 'password'],
+          properties: {
+            name: { type: 'string', example: 'Maya Chen' },
+            email: { type: 'string', format: 'email' },
+            password: { type: 'string', format: 'password', description: 'At least 8 characters, with a number' },
+          },
+        }),
+        responses: {
+          201: ok('Account created', ref('Token')),
+          400: error('Missing or invalid field (e.g. password too weak)'),
+          409: error('Email already registered'),
+          429: error('Too many sign-ups from this network (10 per hour)'),
+        },
+      },
+    },
+    '/auth/login': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Log in with email and password',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['email', 'password'],
+          properties: {
+            email: { type: 'string', format: 'email' },
+            password: { type: 'string', format: 'password' },
+          },
+        }),
+        responses: {
+          200: ok('Logged in', ref('Token')),
+          400: error('Missing email or password'),
+          401: error('Invalid email or password'),
+          429: error('Too many failed attempts (10 per 15 minutes per network and per email)'),
+        },
+      },
+    },
+    '/auth/google': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Log in or register with a Google ID token',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['tokenId'],
+          properties: { tokenId: { type: 'string', description: 'Google ID token from the app' } },
+        }),
+        responses: {
+          200: ok('Logged in', ref('Token')),
+          400: error('Missing token'),
+          401: error('Invalid Google token'),
+          429: error('Too many failed attempts'),
+        },
+      },
+    },
+    '/auth/logout': {
+      post: {
+        tags: ['Auth'],
+        summary: 'End the current session',
+        description:
+          'Does not revoke the token; the client should discard it. Use /auth/logout-all to invalidate tokens on the server.',
+        responses: { 200: ok('Logged out', success({ message: message('Logged out successfully') })) },
+      },
+    },
+    '/auth/logout-all': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Sign out on every device',
+        description:
+          'Invalidates every token issued so far, including the one used for this call. The user has to log in again. A password reset does the same.',
+        security: authed,
+        responses: {
+          200: ok('Signed out everywhere', success({ message: message('Logged out on all devices') })),
+          401: error('Missing or invalid token'),
+        },
+      },
+    },
+    '/auth/forgot-password': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Request a password reset',
+        description: 'Always returns the same response whether or not the email exists.',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['email'],
+          properties: { email: { type: 'string', format: 'email' } },
+        }),
+        responses: {
+          200: ok('Request accepted', success({ message: message('If the email exists, a reset link has been sent') })),
+          400: error('Missing email'),
+          429: error('Too many requests (5 per 15 minutes per network, 3 per hour per email)'),
+        },
+      },
+    },
+    '/auth/reset-password': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Set a new password using a reset token',
+        description: 'Also signs the account out on every device.',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['token', 'password'],
+          properties: {
+            token: { type: 'string' },
+            password: { type: 'string', format: 'password', description: 'At least 8 characters, with a number' },
+          },
+        }),
+        responses: {
+          200: ok('Password updated', success({ message: message('Password reset successfully') })),
+          400: error('Missing fields, or invalid/expired token'),
+          429: error('Too many failed attempts'),
+        },
+      },
+    },
+
+    // ---- Users ----
+    '/users/me': {
+      get: {
+        tags: ['Users'],
+        summary: "Get the current user's profile",
+        security: authed,
+        responses: {
+          200: ok('Profile', success({ user: ref('User') })),
+          401: error('Unauthenticated'),
+          404: error('User not found'),
+        },
+      },
+      delete: {
+        tags: ['Users'],
+        summary: 'Delete the account and all its data',
+        security: authed,
+        responses: {
+          200: ok('Account deleted', success({ message: message('Account deleted successfully') })),
+          401: error('Unauthenticated'),
+        },
+      },
+    },
+
+    // ---- Events ----
+    '/events': {
+      get: {
+        tags: ['Events'],
+        summary: 'List events in a date range',
+        security: authed,
+        parameters: [
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date-time' } },
+          { name: 'category', in: 'query', schema: ref('EventCategory') },
+        ],
+        responses: {
+          200: ok('Events ordered by start time', success({ events: { type: 'array', items: ref('Event') } })),
+          400: error('Invalid date or category'),
+          401: error('Unauthenticated'),
+        },
+      },
+      post: {
+        tags: ['Events'],
+        summary: 'Create an event',
+        security: authed,
+        requestBody: jsonBody(ref('EventInput')),
+        responses: {
+          201: ok('Event created', success({ event: ref('Event') })),
+          400: error('Missing fields, invalid dates, or endTime not after startTime'),
+          401: error('Unauthenticated'),
+        },
+      },
+    },
+    '/events/{id}': {
+      delete: {
+        tags: ['Events'],
+        summary: 'Delete an event',
+        security: authed,
+        parameters: [idParam('Event ID')],
+        responses: {
+          200: ok('Event deleted', success({ message: message('Event deleted successfully') })),
+          401: error('Unauthenticated'),
+          403: error('Not your event'),
+          404: error('Event not found'),
+        },
+      },
+    },
+
+    // ---- Restaurants ----
+    '/restaurants': {
+      get: {
+        tags: ['Restaurants'],
+        summary: 'Search restaurants with open slots',
+        description:
+          'Only restaurants with at least one bookable slot are returned, best rated first. ' +
+          'Each restaurant carries only the slots that match the filters.',
+        security: authed,
+        parameters: [
+          { name: 'date', in: 'query', schema: { type: 'string', format: 'date' }, description: 'Defaults to all upcoming slots' },
+          { name: 'time', in: 'query', schema: { type: 'string', example: '19:30' }, description: 'HH:mm. Keeps slots within 90 minutes of it.' },
+          { name: 'partySize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 }, description: 'Only slots with at least this many seats left' },
+          { name: 'price', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 4 } },
+          { name: 'location', in: 'query', schema: { type: 'string', example: 'Alfama, Lisbon' }, description: 'Matches neighbourhood, city or address; every comma-separated part must match' },
+          { name: 'tag', in: 'query', schema: { type: 'array', items: { type: 'string' }, example: ['Portuguese', 'Riverside'] }, style: 'form', explode: false, description: 'Filter chips, matched case-insensitively against cuisine and tags. All must match. Comma-separated or repeated.' },
+        ],
+        responses: {
+          200: ok('Matching restaurants', success({ restaurants: { type: 'array', items: ref('RestaurantWithSlots') } })),
+          400: error('Invalid date or number'),
+          401: error('Unauthenticated'),
+        },
+      },
+    },
+    '/restaurants/{id}': {
+      get: {
+        tags: ['Restaurants'],
+        summary: 'Get one restaurant',
+        security: authed,
+        parameters: [idParam('Restaurant ID')],
+        responses: {
+          200: ok('Restaurant details', success({ restaurant: ref('Restaurant') })),
+          401: error('Unauthenticated'),
+          404: error('Restaurant not found'),
+        },
+      },
+    },
+    '/restaurants/{id}/slots': {
+      get: {
+        tags: ['Restaurants'],
+        summary: 'List time slots for one restaurant',
+        security: authed,
+        parameters: [
+          idParam('Restaurant ID'),
+          { name: 'date', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'partySize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 }, description: 'Used to compute `bookable` (default 1)' },
+        ],
+        responses: {
+          200: ok('Slots, including full ones (`bookable` = false)', success({ slots: { type: 'array', items: ref('TimeSlot') } })),
+          400: error('Invalid date or number'),
+          401: error('Unauthenticated'),
+          404: error('Restaurant not found'),
+        },
+      },
+    },
+
+    '/restaurants/{id}/bookings': {
+      post: {
+        tags: ['Restaurants', 'Bookings'],
+        summary: 'Book a time slot at a restaurant',
+        description:
+          'Claims `partySize` seats. Adds a calendar event unless `addToSchedule` is false. ' +
+          'Returns HTTP 200 with `soldOut: true` when not enough seats are left.',
+        security: authed,
+        parameters: [idParam('Restaurant ID')],
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['timeSlotId', 'partySize', 'guestName'],
+          properties: {
+            timeSlotId: { type: 'string', format: 'uuid' },
+            partySize: { type: 'integer', minimum: 1, maximum: 20, example: 2 },
+            guestName: { type: 'string', example: 'Maya Chen' },
+            guestPhone: { type: 'string', example: '+66 81 234 5678' },
+            specialRequest: { type: 'string', example: 'Anniversary — window table' },
+            seating: { type: 'string', example: 'Riverside', description: "Must be one of the restaurant's `seatingOptions`" },
+            addToSchedule: { type: 'boolean', default: true },
+            reminderMinutes: { type: 'integer', minimum: 0, maximum: 10080, example: 60, description: 'Reminder on the calendar event' },
+          },
+        }),
+        responses: {
+          201: ok('Booked', success({ booking: ref('Booking'), event: { ...ref('Event'), nullable: true, description: 'Null when addToSchedule is false' } })),
+          200: ok('Sold out', {
+            type: 'object',
+            properties: {
+              success: { type: 'boolean', example: false },
+              message: { type: 'string', example: 'Sold out' },
+              soldOut: { type: 'boolean', example: true },
+            },
+          }),
+          400: error('Invalid field, unknown seating option, slot in the past, or slot belongs to another restaurant'),
+          401: error('Unauthenticated'),
+          404: error('Restaurant or slot not found'),
+        },
+      },
+    },
+
+    // ---- Bookings ----
+    '/bookings': {
+      get: {
+        tags: ['Bookings'],
+        summary: "List the user's bookings (all types)",
+        description: 'Newest first, including cancelled ones (check `status`).',
+        security: authed,
+        responses: {
+          200: ok('Bookings', success({ bookings: { type: 'array', items: ref('Booking') } })),
+          401: error('Unauthenticated'),
+        },
+      },
+    },
+    '/bookings/{id}': {
+      delete: {
+        tags: ['Bookings'],
+        summary: 'Cancel a booking',
+        description:
+          'Sets the status to CANCELLED (the record is kept), releases the slot and removes the linked calendar event.',
+        security: authed,
+        parameters: [idParam('Booking ID')],
+        responses: {
+          200: ok('Cancelled', success({ message: message('Booking cancelled successfully') })),
+          401: error('Unauthenticated'),
+          403: error('Not your booking'),
+          404: error('Booking not found'),
+          409: error('Already cancelled'),
+        },
+      },
+    },
+
+    // ---- AI ----
+    '/ai/chat': {
+      post: {
+        tags: ['AI'],
+        summary: 'Send a message to the assistant',
+        description:
+          'The assistant only handles the user\'s calendar and restaurant bookings (powered by Gemini). ' +
+          'Anything else gets a fixed refusal plus example suggestions. ' +
+          'Read-only requests (what is on my schedule) are answered immediately. ' +
+          'Changes come back as a `pendingAction` that must be confirmed via `/ai/confirm`. ' +
+          'Limited to 8 messages per minute and 150 per day per user.',
+        security: authed,
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['message'],
+          properties: {
+            message: { type: 'string', maxLength: 500, example: 'Book me a table for 2 tomorrow at 8pm' },
+            timezone: { type: 'string', example: 'Asia/Bangkok', description: "IANA time zone of the device; defaults to UTC. Used to resolve words like 'tomorrow'." },
+            history: {
+              type: 'array',
+              maxItems: 20,
+              description: 'Recent messages, oldest first. Only the last 6 are used.',
+              items: {
+                type: 'object',
+                required: ['role', 'text'],
+                properties: {
+                  role: { type: 'string', enum: ['user', 'assistant'] },
+                  text: { type: 'string', maxLength: 1000 },
+                },
+              },
+            },
+          },
+        }),
+        responses: {
+          200: ok('Assistant reply', success({
+            reply: { type: 'string', description: 'Text to show in the chat bubble' },
+            pendingAction: { ...ref('AIAction'), nullable: true, description: 'Show as a confirm card when present' },
+            suggestions: { type: 'array', items: { type: 'string' }, description: 'Quick-reply chips' },
+          })),
+          400: error('Invalid message (empty or over 500 characters)'),
+          401: error('Unauthenticated'),
+          429: error('Rate limit reached, or the AI provider is busy'),
+          502: error('The assistant is unavailable'),
+          503: error('The assistant is not configured (no API key)'),
+        },
+      },
+    },
+    '/ai/confirm': {
+      post: {
+        tags: ['AI'],
+        summary: 'Confirm or reject a pending AI action',
+        security: authed,
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['actionId', 'confirm'],
+          properties: {
+            actionId: { type: 'string', format: 'uuid' },
+            confirm: { type: 'boolean', description: 'true to execute, false to reject' },
+          },
+        }),
+        responses: {
+          200: ok('Action executed or rejected', success({
+            message: message('Action completed'),
+            result: { type: 'object', additionalProperties: true, description: 'Present when executed' },
+            action: { ...ref('AIAction'), description: 'Present when rejected' },
+          })),
+          400: error('Missing fields, or already processed'),
+          401: error('Unauthenticated'),
+          403: error('Not your action'),
+          404: error('Action not found'),
+          409: error('The table was just taken'),
+          410: error('The action expired (15 minutes)'),
+        },
+      },
+    },
+  },
+};

@@ -1,0 +1,44 @@
+import 'dotenv/config';
+
+const jwtSecret = process.env.JWT_SECRET;
+
+if (!jwtSecret) {
+  throw new Error('JWT_SECRET environment variable is required');
+}
+
+const jwtExpiresIn = process.env.JWT_EXPIRES_IN || '7d';
+
+// A bare number is read as milliseconds, so "15" would expire after 15 ms.
+if (/^\d+$/.test(jwtExpiresIn)) {
+  throw new Error('JWT_EXPIRES_IN needs a unit, e.g. "15m", "1d" or "7d" (a bare number means milliseconds)');
+}
+
+export const config = {
+  port: parseInt(process.env.PORT || '3000', 10),
+  nodeEnv: process.env.NODE_ENV || 'development',
+  jwtSecret,
+  jwtExpiresIn,
+  // Number of reverse proxies in front of the app (Render, Azure App Service: 1).
+  // Needed so rate limits see the real client IP. Leave 0 when not behind a proxy,
+  // otherwise clients could fake their IP with the X-Forwarded-For header.
+  trustProxy: parseInt(process.env.TRUST_PROXY || '0', 10) || 0,
+  // Browser origins allowed to call the API, comma-separated. A native mobile
+  // app does not need CORS. Empty = any origin in development, none in production.
+  corsOrigins: (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+  llmApiKey: process.env.LLM_API_KEY || '',
+  // Comma-separated: the first is tried first, the rest are fallbacks used when
+  // a model is overloaded or unavailable (common on the free tier).
+  llmModels: (process.env.LLM_MODEL || 'gemini-3.5-flash-lite,gemini-3.5-flash')
+    .split(',')
+    .map((model) => model.trim())
+    .filter(Boolean),
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: parseInt(process.env.SMTP_PORT || '587', 10),
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  smtpFrom: process.env.SMTP_FROM || 'noreply@chronos.app',
+};
