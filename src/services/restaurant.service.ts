@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { AppError } from '../middleware/error.middleware';
+import { distanceKm } from '../utils/geo';
 
 export interface SearchRestaurantsInput {
   date?: Date;
@@ -8,8 +9,10 @@ export interface SearchRestaurantsInput {
   time?: string;
   partySize?: number;
   price?: number;
-  /** Free text such as "Alfama" or "Alfama, Lisbon"; every comma-separated part must match. */
+  /** Free text such as "Silom" or "Silom, Bangkok"; every comma-separated part must match. */
   location?: string;
+  /** The user's position. Only restaurants within `radiusKm` are returned, nearest first, with `distanceKm`. */
+  near?: { lat: number; lng: number; radiusKm: number };
   /** Filter chips such as ["Portuguese", "Riverside"]; matched against cuisine and tags (all must match). */
   tags?: string[];
 }
@@ -35,9 +38,43 @@ function parseTime(time?: string): number | undefined {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
+export type ReviewSort = 'newest' | 'highest' | 'lowest';
+
+export interface ListReviewsInput {
+  limit: number;
+  offset: number;
+  sort: ReviewSort;
+}
+
+// The id is the last sort key so equal ratings and dates always page in the same order.
+const reviewOrder: Record<ReviewSort, Prisma.ReviewOrderByWithRelationInput[]> = {
+  newest: [{ createdAt: 'desc' }, { id: 'asc' }],
+  highest: [{ rating: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+  lowest: [{ rating: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
+};
+
 export class RestaurantService {
+  async getReviews(restaurantId: string, { limit, offset, sort }: ListReviewsInput) {
+    await this.getById(restaurantId);
+
+    const where = { restaurantId };
+
+    const [reviews, total] = await prisma.$transaction([
+      prisma.review.findMany({
+        where,
+        orderBy: reviewOrder[sort],
+        skip: offset,
+        take: limit,
+        select: { id: true, authorName: true, rating: true, text: true, createdAt: true },
+      }),
+      prisma.review.count({ where }),
+    ]);
+
+    return { reviews, total, limit, offset };
+  }
+
   async search(input: SearchRestaurantsInput) {
-    const { date, time, price, location, tags } = input;
+    const { date, time, price, location, tags, near } = input;
     const partySize = input.partySize ?? 1;
 
     const where: Prisma.RestaurantWhereInput = {};
@@ -77,7 +114,7 @@ export class RestaurantService {
 
     // `capacity - booked >= partySize` compares columns, which Prisma's `where`
     // can't express, so slot availability (and tag matching) is done here.
-    return restaurants
+    const results = restaurants
       .filter((restaurant) => {
         const labels = [restaurant.cuisine, ...restaurant.tags].filter(Boolean).map((l) => l!.toLowerCase());
         return wanted.every((tag) => labels.includes(tag));
@@ -95,6 +132,19 @@ export class RestaurantService {
         return { ...restaurant, timeSlots };
       })
       .filter((restaurant) => restaurant.timeSlots.length > 0);
+
+    if (!near) return results;
+
+    // Restaurants without coordinates can't be placed, so a "near me" search skips them.
+    return results
+      .flatMap((restaurant) => {
+        if (restaurant.latitude === null || restaurant.longitude === null) return [];
+
+        const km = distanceKm(near.lat, near.lng, restaurant.latitude, restaurant.longitude);
+        return km <= near.radiusKm ? [{ ...restaurant, distanceKm: Math.round(km * 10) / 10, rawKm: km }] : [];
+      })
+      .sort((a, b) => a.rawKm - b.rawKm || a.name.localeCompare(b.name))
+      .map(({ rawKm, ...restaurant }) => restaurant);
   }
 
   async getById(id: string) {

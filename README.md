@@ -31,7 +31,8 @@ booking and an AI assistant.
 | `users` | Name, email, hashed password (empty for Google-only accounts), Google ID |
 | `password_reset_tokens` | Hashed single-use reset tokens with expiry |
 | `events` | User calendar events: title, location, category (`FLIGHT`/`STAY`/`DINING`/`TRIP`/`OTHER`), optional reminder |
-| `restaurants` | Seeded mock data: description, neighbourhood/city, cuisine and tags, rating, opening hours, seating options |
+| `restaurants` | Seeded mock data (Bangkok): description, neighbourhood/city, coordinates, cuisine and tags, rating, opening hours, seating options |
+| `reviews` | Seeded mock guest reviews per restaurant (author name, 1–5 stars, text, date) |
 | `time_slots` | Seat capacity and seats booked per restaurant and time |
 | `bookings` | Shared booking record for every type (`RESTAURANT`, later `HOTEL`/`FLIGHT`): user, type, status (`CONFIRMED`/`CANCELLED`), confirmation ID, linked event |
 | `restaurant_bookings` | Restaurant-specific details of a booking (restaurant, time slot, party size, seating) |
@@ -52,8 +53,8 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 | POST | `/auth/login` | Log in with email and password, returns a token |
 | POST | `/auth/google` | Log in or register with a Google ID token from the app |
 | POST | `/auth/logout` | End the current session |
-| POST | `/auth/forgot-password` | Send a reset link or code to the email |
-| POST | `/auth/reset-password` | Set a new password using the reset token |
+| POST | `/auth/forgot-password` | Email a reset link (`RESET_LINK_BASE?token=...`) that is valid for 1 hour |
+| POST | `/auth/reset-password` | Set a new password using the token from the link |
 
 ### User
 
@@ -80,8 +81,9 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/restaurants?date=&time=&partySize=&price=&location=&tag=` | Search restaurants with open slots (`tag` = filter chips such as `Portuguese,Riverside`) |
+| GET | `/restaurants?date=&time=&partySize=&price=&location=&tag=&lat=&lng=&radiusKm=` | Search restaurants with open slots (`tag` = filter chips such as `Thai,Riverside`). With `lat` and `lng` (the phone's GPS position) only restaurants within `radiusKm` (default 30) are returned, nearest first, with `distanceKm` |
 | GET | `/restaurants/:id` | Restaurant details |
+| GET | `/restaurants/:id/reviews?limit=&offset=&sort=` | Guest reviews, paged; `sort` is `newest` (default), `highest` or `lowest` |
 | GET | `/restaurants/:id/slots?date=&partySize=` | List time slots, with seats `remaining` and whether each is `bookable` |
 
 ### Bookings
@@ -153,12 +155,15 @@ user confirms them (within 15 minutes). `get_schedule` is read-only and runs imm
   App Service do this) and turn on "HTTPS only".
 - Secrets are environment variables and are never committed.
 - Passwords and message content are not logged. Outside production, the
-  password reset token is printed to the console because emails are not sent yet.
+  password reset link is printed to the console only when `RESEND_API_KEY` is not set. In production the token is never logged, only emailed.
 - Only the minimum data needed is sent to the AI service.
   
 ## Limitations
 
-- Restaurant data is mock; there are no real suppliers or payments.
+- Restaurant data is mock: 50 made-up restaurants in Bangkok (5 with sample reviews), defined in
+  `prisma/mock-restaurants.ts` and loaded by `npm run db:seed`. The seed creates 2 slots a day for the next
+  3 days, so re-run it before a demo. There are no real suppliers or payments.
+- "Near me" uses the position the app sends with the request. The server does not store it.
 - Free hosting tiers may sleep or limit the database when idle.
 - Not professionally security-audited.
   
@@ -170,11 +175,23 @@ user confirms them (within 15 minutes). `get_schedule` is read-only and runs imm
    - `JWT_SECRET`
    - `LLM_API_KEY`
    - `GOOGLE_CLIENT_ID`
-   - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` (or your email service key)
+   - `RESEND_API_KEY`, `MAIL_FROM` and `RESET_LINK_BASE` for password reset emails (see below)
 3. Create the tables and seed data:
    `npm run db:setup`
 4. Start the server:
    `npm run dev`
+
+## Password reset email
+
+Emails are sent through [Resend](https://resend.com) over HTTPS, so they work on hosts that block SMTP.
+
+1. Create a Resend API key and set `RESEND_API_KEY`.
+2. Set `RESET_LINK_BASE` to the address your app opens, such as its deep link
+   (`chronos://reset-password`). The email links to `RESET_LINK_BASE?token=<token>`, and the app
+   sends that token to `POST /auth/reset-password`.
+3. `MAIL_FROM` defaults to `onboarding@resend.dev`, which Resend only lets you send to **your own
+   Resend account email**. To email other users, verify a domain in Resend and set
+   `MAIL_FROM="Chronos <noreply@yourdomain.com>"`.
 
 ## Related
 

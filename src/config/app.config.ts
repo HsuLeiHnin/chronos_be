@@ -36,9 +36,13 @@ export const config = {
     .map((model) => model.trim())
     .filter(Boolean),
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  smtpHost: process.env.SMTP_HOST || '',
-  smtpPort: parseInt(process.env.SMTP_PORT || '587', 10),
-  smtpUser: process.env.SMTP_USER || '',
-  smtpPass: process.env.SMTP_PASS || '',
-  smtpFrom: process.env.SMTP_FROM || 'noreply@chronos.app',
+  // Email via Resend (https://resend.com). Without a key no email is sent.
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  // Until a domain is verified at Resend, only onboarding@resend.dev works, and it can
+  // only deliver to the email address of the Resend account itself.
+  mailFrom: process.env.MAIL_FROM || 'Chronos <onboarding@resend.dev>',
+  resendApiUrl: process.env.RESEND_API_URL || 'https://api.resend.com/emails',
+  // Where the reset email sends the user. The token is appended as ?token=...
+  // The app must open this address, e.g. the deep link of the Expo app.
+  resetLinkBase: process.env.RESET_LINK_BASE || 'chronos://reset-password',
 };

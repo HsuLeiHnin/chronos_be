@@ -164,6 +164,16 @@ export const openApiSpec = {
           reminderMinutes: { type: 'integer', minimum: 0, maximum: 10080 },
         },
       },
+      Review: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          authorName: { type: 'string', example: 'Sofia M.' },
+          rating: { type: 'integer', minimum: 1, maximum: 5, example: 5 },
+          text: { type: 'string', example: 'The octopus was perfectly tender and the terrace at sunset is hard to beat.' },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
       TimeSlot: {
         type: 'object',
         properties: {
@@ -183,12 +193,14 @@ export const openApiSpec = {
         type: 'object',
         properties: {
           id: { type: 'string', format: 'uuid' },
-          name: { type: 'string', example: 'Cantina 197' },
+          name: { type: 'string', example: 'Baan Nam Chao Phraya' },
           description: { type: 'string', nullable: true },
           address: { type: 'string', nullable: true },
-          neighborhood: { type: 'string', nullable: true, example: 'Alfama' },
-          city: { type: 'string', nullable: true, example: 'Lisbon' },
-          cuisine: { type: 'string', nullable: true, example: 'Portuguese' },
+          neighborhood: { type: 'string', nullable: true, example: 'Bang Rak' },
+          city: { type: 'string', nullable: true, example: 'Bangkok' },
+          latitude: { type: 'number', nullable: true, example: 13.7236 },
+          longitude: { type: 'number', nullable: true, example: 100.5128 },
+          cuisine: { type: 'string', nullable: true, example: 'Thai' },
           tags: { type: 'array', items: { type: 'string' }, example: ['Riverside'] },
           popularDishes: { type: 'array', items: { type: 'string' } },
           seatingOptions: { type: 'array', items: { type: 'string' }, example: ['Riverside', 'Indoor', 'Bar'] },
@@ -196,14 +208,24 @@ export const openApiSpec = {
           rating: { type: 'number', nullable: true, example: 4.6 },
           reviewCount: { type: 'integer', example: 1200 },
           imageUrl: { type: 'string', nullable: true },
-          opensAt: { type: 'string', nullable: true, example: '12:00', description: 'HH:mm, local to the restaurant' },
-          closesAt: { type: 'string', nullable: true, example: '23:00' },
+          opensAt: { type: 'string', nullable: true, example: '11:30', description: 'HH:mm, local to the restaurant' },
+          closesAt: { type: 'string', nullable: true, example: '22:30' },
         },
       },
       RestaurantWithSlots: {
         allOf: [
           ref('Restaurant'),
-          { type: 'object', properties: { timeSlots: { type: 'array', items: ref('TimeSlot') } } },
+          {
+            type: 'object',
+            properties: {
+              timeSlots: { type: 'array', items: ref('TimeSlot') },
+              distanceKm: {
+                type: 'number',
+                example: 1.4,
+                description: 'Straight-line distance from `lat`/`lng`, rounded to 0.1 km. Only present in a "near me" search.',
+              },
+            },
+          },
         ],
       },
       RestaurantBooking: {
@@ -246,7 +268,7 @@ export const openApiSpec = {
             type: 'string',
             enum: ['create_event', 'cancel_event', 'search_and_book_restaurant', 'cancel_booking'],
           },
-          summary: { type: 'string', example: 'Book a table for 2 at Cantina 197 on Fri 28 Nov, 20:00', description: 'Text for the confirm card' },
+          summary: { type: 'string', example: 'Book a table for 2 at Baan Nam Chao Phraya on Fri 28 Nov, 20:00', description: 'Text for the confirm card' },
           status: { type: 'string', enum: ['pending', 'confirmed', 'rejected', 'completed'] },
           expiresAt: { type: 'string', format: 'date-time', description: 'Confirm before this time (15 minutes)' },
         },
@@ -355,7 +377,10 @@ export const openApiSpec = {
       post: {
         tags: ['Auth'],
         summary: 'Request a password reset',
-        description: 'Always returns the same response whether or not the email exists.',
+        description:
+          'Always returns the same response whether or not the email exists. If it does, an email with a link ' +
+          '(`RESET_LINK_BASE?token=<token>`, valid for 1 hour) is sent in the background. The app reads the token from the link ' +
+          'and sends it to `/auth/reset-password`.',
         requestBody: jsonBody({
           type: 'object',
           required: ['email'],
@@ -562,22 +587,27 @@ export const openApiSpec = {
     '/restaurants': {
       get: {
         tags: ['Restaurants'],
-        summary: 'Search restaurants with open slots',
+        summary: 'Search restaurants with open slots (optionally near the user)',
         description:
           'Only restaurants with at least one bookable slot are returned, best rated first. ' +
-          'Each restaurant carries only the slots that match the filters.',
+          'Each restaurant carries only the slots that match the filters. ' +
+          'With `lat` and `lng` only restaurants within `radiusKm` are returned, nearest first, each with a `distanceKm`; ' +
+          'restaurants without coordinates are left out. Without them, the order is best rated first.',
         security: authed,
         parameters: [
           { name: 'date', in: 'query', schema: { type: 'string', format: 'date' }, description: 'Defaults to all upcoming slots' },
           { name: 'time', in: 'query', schema: { type: 'string', example: '19:30' }, description: 'HH:mm. Keeps slots within 90 minutes of it.' },
           { name: 'partySize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 }, description: 'Only slots with at least this many seats left' },
           { name: 'price', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 4 } },
-          { name: 'location', in: 'query', schema: { type: 'string', example: 'Alfama, Lisbon' }, description: 'Matches neighbourhood, city or address; every comma-separated part must match' },
-          { name: 'tag', in: 'query', schema: { type: 'array', items: { type: 'string' }, example: ['Portuguese', 'Riverside'] }, style: 'form', explode: false, description: 'Filter chips, matched case-insensitively against cuisine and tags. All must match. Comma-separated or repeated.' },
+          { name: 'location', in: 'query', schema: { type: 'string', example: 'Bang Rak, Bangkok' }, description: 'Matches neighbourhood, city or address; every comma-separated part must match' },
+          { name: 'lat', in: 'query', schema: { type: 'number', minimum: -90, maximum: 90, example: 13.7563 }, description: 'User latitude for a "near me" search. Send together with `lng`.' },
+          { name: 'lng', in: 'query', schema: { type: 'number', minimum: -180, maximum: 180, example: 100.5018 }, description: 'User longitude. Send together with `lat`.' },
+          { name: 'radiusKm', in: 'query', schema: { type: 'number', minimum: 0.1, maximum: 200, default: 30 }, description: 'Search radius around `lat`/`lng` (default 30). Needs `lat` and `lng`.' },
+          { name: 'tag', in: 'query', schema: { type: 'array', items: { type: 'string' }, example: ['Thai', 'Riverside'] }, style: 'form', explode: false, description: 'Filter chips, matched case-insensitively against cuisine and tags. All must match. Comma-separated or repeated.' },
         ],
         responses: {
           200: ok('Matching restaurants', success({ restaurants: { type: 'array', items: ref('RestaurantWithSlots') } })),
-          400: error('Invalid date or number'),
+          400: error('Invalid date or number, `lat` without `lng`, or `radiusKm` without `lat`/`lng`'),
           401: error('Unauthenticated'),
         },
       },
@@ -590,6 +620,41 @@ export const openApiSpec = {
         parameters: [idParam('Restaurant ID')],
         responses: {
           200: ok('Restaurant details', success({ restaurant: ref('Restaurant') })),
+          401: error('Unauthenticated'),
+          404: error('Restaurant not found'),
+        },
+      },
+    },
+    '/restaurants/{id}/reviews': {
+      get: {
+        tags: ['Restaurants'],
+        summary: 'List guest reviews',
+        description:
+          'Mock reviews, a sample rather than every review: `total` is how many exist here, and can be lower than the ' +
+          "restaurant's headline `reviewCount`. Page through them with `limit` and `offset`.",
+        security: authed,
+        parameters: [
+          idParam('Restaurant ID'),
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 }, description: 'Reviews per page' },
+          { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0, default: 0 }, description: 'How many reviews to skip' },
+          {
+            name: 'sort',
+            in: 'query',
+            schema: { type: 'string', enum: ['newest', 'highest', 'lowest'], default: 'newest' },
+            description: 'newest first (default), highest rated first, or lowest rated first',
+          },
+        ],
+        responses: {
+          200: ok(
+            'A page of reviews',
+            success({
+              reviews: { type: 'array', items: ref('Review') },
+              total: { type: 'integer', description: 'All reviews of this restaurant', example: 8 },
+              limit: { type: 'integer', example: 10 },
+              offset: { type: 'integer', example: 0 },
+            }),
+          ),
+          400: error('Invalid limit, offset or sort'),
           401: error('Unauthenticated'),
           404: error('Restaurant not found'),
         },

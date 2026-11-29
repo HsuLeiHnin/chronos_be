@@ -304,6 +304,33 @@
           }
         }
       },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "authorName": {
+            "type": "string",
+            "example": "Sofia M."
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "example": 5
+          },
+          "text": {
+            "type": "string",
+            "example": "The octopus was perfectly tender and the terrace at sunset is hard to beat."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "TimeSlot": {
         "type": "object",
         "properties": {
@@ -346,7 +373,7 @@
           },
           "name": {
             "type": "string",
-            "example": "Cantina 197"
+            "example": "Baan Nam Chao Phraya"
           },
           "description": {
             "type": "string",
@@ -359,17 +386,27 @@
           "neighborhood": {
             "type": "string",
             "nullable": true,
-            "example": "Alfama"
+            "example": "Bang Rak"
           },
           "city": {
             "type": "string",
             "nullable": true,
-            "example": "Lisbon"
+            "example": "Bangkok"
+          },
+          "latitude": {
+            "type": "number",
+            "nullable": true,
+            "example": 13.7236
+          },
+          "longitude": {
+            "type": "number",
+            "nullable": true,
+            "example": 100.5128
           },
           "cuisine": {
             "type": "string",
             "nullable": true,
-            "example": "Portuguese"
+            "example": "Thai"
           },
           "tags": {
             "type": "array",
@@ -419,13 +456,13 @@
           "opensAt": {
             "type": "string",
             "nullable": true,
-            "example": "12:00",
+            "example": "11:30",
             "description": "HH:mm, local to the restaurant"
           },
           "closesAt": {
             "type": "string",
             "nullable": true,
-            "example": "23:00"
+            "example": "22:30"
           }
         }
       },
@@ -442,6 +479,11 @@
                 "items": {
                   "$ref": "#/components/schemas/TimeSlot"
                 }
+              },
+              "distanceKm": {
+                "type": "number",
+                "example": 1.4,
+                "description": "Straight-line distance from `lat`/`lng`, rounded to 0.1 km. Only present in a \"near me\" search."
               }
             }
           }
@@ -565,7 +607,7 @@
           },
           "summary": {
             "type": "string",
-            "example": "Book a table for 2 at Cantina 197 on Fri 28 Nov, 20:00",
+            "example": "Book a table for 2 at Baan Nam Chao Phraya on Fri 28 Nov, 20:00",
             "description": "Text for the confirm card"
           },
           "status": {
@@ -923,7 +965,7 @@
           "Auth"
         ],
         "summary": "Request a password reset",
-        "description": "Always returns the same response whether or not the email exists.",
+        "description": "Always returns the same response whether or not the email exists. If it does, an email with a link (`RESET_LINK_BASE?token=<token>`, valid for 1 hour) is sent in the background. The app reads the token from the link and sends it to `/auth/reset-password`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1832,8 +1874,8 @@
         "tags": [
           "Restaurants"
         ],
-        "summary": "Search restaurants with open slots",
-        "description": "Only restaurants with at least one bookable slot are returned, best rated first. Each restaurant carries only the slots that match the filters.",
+        "summary": "Search restaurants with open slots (optionally near the user)",
+        "description": "Only restaurants with at least one bookable slot are returned, best rated first. Each restaurant carries only the slots that match the filters. With `lat` and `lng` only restaurants within `radiusKm` are returned, nearest first, each with a `distanceKm`; restaurants without coordinates are left out. Without them, the order is best rated first.",
         "security": [
           {
             "bearerAuth": []
@@ -1882,9 +1924,42 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "example": "Alfama, Lisbon"
+              "example": "Bang Rak, Bangkok"
             },
             "description": "Matches neighbourhood, city or address; every comma-separated part must match"
+          },
+          {
+            "name": "lat",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "example": 13.7563
+            },
+            "description": "User latitude for a \"near me\" search. Send together with `lng`."
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "example": 100.5018
+            },
+            "description": "User longitude. Send together with `lat`."
+          },
+          {
+            "name": "radiusKm",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 200,
+              "default": 30
+            },
+            "description": "Search radius around `lat`/`lng` (default 30). Needs `lat` and `lng`."
           },
           {
             "name": "tag",
@@ -1895,7 +1970,7 @@
                 "type": "string"
               },
               "example": [
-                "Portuguese",
+                "Thai",
                 "Riverside"
               ]
             },
@@ -1928,7 +2003,7 @@
             }
           },
           "400": {
-            "description": "Invalid date or number",
+            "description": "Invalid date or number, `lat` without `lng`, or `radiusKm` without `lat`/`lng`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1989,6 +2064,134 @@
                       "$ref": "#/components/schemas/Restaurant"
                     }
                   }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Restaurant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/restaurants/{id}/reviews": {
+      "get": {
+        "tags": [
+          "Restaurants"
+        ],
+        "summary": "List guest reviews",
+        "description": "Mock reviews, a sample rather than every review: `total` is how many exist here, and can be lower than the restaurant's headline `reviewCount`. Page through them with `limit` and `offset`.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Restaurant ID",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "description": "Reviews per page"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "How many reviews to skip"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "highest",
+                "lowest"
+              ],
+              "default": "newest"
+            },
+            "description": "newest first (default), highest rated first, or lowest rated first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of reviews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "reviews": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Review"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "All reviews of this restaurant",
+                      "example": 8
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "example": 10
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "example": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit, offset or sort",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

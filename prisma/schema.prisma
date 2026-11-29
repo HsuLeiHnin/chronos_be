@@ -79,6 +79,21 @@ model Event {
   @@map("events")
 }
 
+// Mock guest reviews. They have no account behind them, only a display name.
+model Review {
+  id           String     @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  authorName   String
+  // 1 to 5 stars.
+  rating       Int
+  text         String
+  createdAt    DateTime   @default(now())
+
+  @@index([restaurantId, createdAt])
+  @@map("reviews")
+}
+
 model Restaurant {
   id             String   @id @default(uuid())
   name           String
@@ -96,6 +111,9 @@ model Restaurant {
   rating         Float?
   reviewCount    Int      @default(0)
   imageUrl       String?
+  // Decimal degrees (WGS84). Restaurants without them are left out of "near me" searches.
+  latitude       Float?
+  longitude      Float?
   // "HH:mm", local to the restaurant.
   opensAt        String?
   closesAt       String?
@@ -103,6 +121,7 @@ model Restaurant {
 
   timeSlots TimeSlot[]
   bookings  RestaurantBooking[]
+  reviews   Review[]
 
   @@map("restaurants")
 }

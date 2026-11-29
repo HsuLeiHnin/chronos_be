@@ -6,6 +6,7 @@ import prisma from '../config/database';
 import { config } from '../config/app.config';
 import { AppError } from '../middleware/error.middleware';
 import { normalizeEmail } from '../utils/email';
+import { MailService } from './mail.service';
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
@@ -17,6 +18,7 @@ function hashResetToken(token: string): string {
 
 export class AuthService {
   private oauth2Client = new OAuth2Client(config.googleClientId);
+  private mail = new MailService();
 
   async register(name: string, email: string, password: string): Promise<string> {
     email = normalizeEmail(email);
@@ -125,11 +127,9 @@ export class AuthService {
       }),
     ]);
 
-    // TODO: Send the token by email (SMTP). Until then it is only printed
-    // outside production so development flows can be tested.
-    if (config.nodeEnv !== 'production') {
-      console.log(`[dev] Password reset token for ${user.email}: ${token}`);
-    }
+    // Sent in the background so the response is the same, and as fast, whether or not
+    // the email exists. MailService logs its own failures.
+    void this.mail.sendPasswordReset(user.email, user.name, token, RESET_TOKEN_TTL_MS / 60000);
   }
 
   async resetPassword(token: string, password: string): Promise<void> {
