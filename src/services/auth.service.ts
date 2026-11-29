@@ -5,12 +5,9 @@ import { OAuth2Client } from 'google-auth-library';
 import prisma from '../config/database';
 import { config } from '../config/app.config';
 import { AppError } from '../middleware/error.middleware';
+import { normalizeEmail } from '../utils/email';
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
-
-function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
 
 // Reset tokens are 256 bits of randomness, so a fast hash is enough and lets us
 // look the token up directly instead of bcrypt-comparing against every row.

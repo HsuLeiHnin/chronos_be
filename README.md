@@ -59,7 +59,11 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/users/me` | Get the current user's profile |
+| GET | `/users/me` | Get the current user's profile (includes `avatarUrl`, `hasPassword`) |
+| PATCH | `/users/me` | Edit name and email (changing the email needs `currentPassword`) |
+| GET | `/users/me/avatar` | Download the profile picture |
+| PUT | `/users/me/avatar` | Upload or replace it (multipart field `avatar`, JPEG/PNG/WebP, max 512 KB) |
+| DELETE | `/users/me/avatar` | Remove the profile picture |
 | DELETE | `/users/me` | Delete the account and all its data |
 
 ### Events
@@ -68,6 +72,8 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 |---|---|---|
 | GET | `/events?from=&to=&category=` | List events in a date range, optionally by category |
 | POST | `/events` | Create an event (title, times, optional location, category, reminder) |
+| GET | `/events/:id` | Get one event (with its booking, if any) |
+| PATCH | `/events/:id` | Edit an event; time, place and category are locked while a booking owns it |
 | DELETE | `/events/:id` | Cancel (delete) an event |
 
 ### Restaurants

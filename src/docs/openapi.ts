@@ -75,7 +75,59 @@ export const openApiSpec = {
           name: { type: 'string', nullable: true, example: 'Maya Chen' },
           email: { type: 'string', format: 'email' },
           googleId: { type: 'string', nullable: true },
+          hasPassword: {
+            type: 'boolean',
+            description: 'False for accounts that only use Google. Their email cannot be changed, so hide the password field.',
+          },
+          avatarUrl: {
+            type: 'string',
+            nullable: true,
+            example: '/users/me/avatar?v=1764406256000',
+            description:
+              'Path of the profile picture, relative to the API address (null when there is none). Fetch it with the bearer token; `v` changes when the picture does.',
+          },
           createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      EventBookingSummary: {
+        type: 'object',
+        nullable: true,
+        description: 'The booking this event was created for, if any',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          type: { type: 'string', enum: ['RESTAURANT', 'HOTEL', 'FLIGHT'] },
+          status: { type: 'string', enum: ['CONFIRMED', 'CANCELLED'] },
+          confirmationId: { type: 'string', example: 'CHR-7K2P9' },
+        },
+      },
+      EventDetail: {
+        allOf: [ref('Event'), { type: 'object', properties: { booking: ref('EventBookingSummary') } }],
+      },
+      EventUpdate: {
+        type: 'object',
+        description:
+          'Send only the fields to change. `null` or an empty string clears description and location; `null` clears the reminder.',
+        properties: {
+          title: { type: 'string', example: 'Team lunch' },
+          description: { type: 'string', nullable: true },
+          location: { type: 'string', nullable: true },
+          category: ref('EventCategory'),
+          startTime: { type: 'string', format: 'date-time' },
+          endTime: { type: 'string', format: 'date-time', description: 'Must be after startTime' },
+          reminderMinutes: { type: 'integer', nullable: true, minimum: 0, maximum: 10080 },
+        },
+      },
+      ProfileUpdate: {
+        type: 'object',
+        description: 'Send a name, an email, or both.',
+        properties: {
+          name: { type: 'string', example: 'Maya Chen' },
+          email: { type: 'string', format: 'email' },
+          currentPassword: {
+            type: 'string',
+            format: 'password',
+            description: 'Required when the email changes (accounts that have a password)',
+          },
         },
       },
       Event: {
@@ -349,12 +401,84 @@ export const openApiSpec = {
           404: error('User not found'),
         },
       },
+      patch: {
+        tags: ['Users'],
+        summary: 'Edit name and email',
+        description:
+          'Changing the email needs `currentPassword`. Google-only accounts cannot change their email. Wrong passwords are rate-limited.',
+        security: authed,
+        requestBody: jsonBody(ref('ProfileUpdate')),
+        responses: {
+          200: ok('Updated profile', success({ user: ref('User') })),
+          400: error('Nothing to change, invalid email, missing currentPassword, or a Google-only account'),
+          401: error('Unauthenticated'),
+          403: error('Current password is incorrect'),
+          409: error('Email already registered'),
+          429: error('Too many failed attempts (10 per 15 minutes)'),
+        },
+      },
       delete: {
         tags: ['Users'],
         summary: 'Delete the account and all its data',
         security: authed,
         responses: {
           200: ok('Account deleted', success({ message: message('Account deleted successfully') })),
+          401: error('Unauthenticated'),
+        },
+      },
+    },
+    '/users/me/avatar': {
+      get: {
+        tags: ['Users'],
+        summary: 'Download the profile picture',
+        description:
+          'Needs the bearer token, so load it with an Authorization header (for example the `headers` option of the image component). Supports ETag.',
+        security: authed,
+        responses: {
+          200: {
+            description: 'The image',
+            content: {
+              'image/jpeg': { schema: { type: 'string', format: 'binary' } },
+              'image/png': { schema: { type: 'string', format: 'binary' } },
+              'image/webp': { schema: { type: 'string', format: 'binary' } },
+            },
+          },
+          401: error('Unauthenticated'),
+          404: error('No profile picture'),
+        },
+      },
+      put: {
+        tags: ['Users'],
+        summary: 'Upload or replace the profile picture',
+        description:
+          'Multipart form with one file in the field `avatar`: JPEG, PNG or WebP, at most 512 KB. Shrink it in the app first (around 512 px). The file type is checked from its content.',
+        security: authed,
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['avatar'],
+                properties: { avatar: { type: 'string', format: 'binary' } },
+              },
+            },
+          },
+        },
+        responses: {
+          200: ok('Updated profile (see `avatarUrl`)', success({ user: ref('User') })),
+          400: error('No file, or not a JPEG, PNG or WebP image'),
+          401: error('Unauthenticated'),
+          413: error('Image larger than 512 KB'),
+          429: error('Too many uploads (20 per hour)'),
+        },
+      },
+      delete: {
+        tags: ['Users'],
+        summary: 'Remove the profile picture',
+        security: authed,
+        responses: {
+          200: ok('Removed (also fine if there was none)', success({ message: message('Profile picture removed') })),
           401: error('Unauthenticated'),
         },
       },
@@ -390,6 +514,36 @@ export const openApiSpec = {
       },
     },
     '/events/{id}': {
+      get: {
+        tags: ['Events'],
+        summary: 'Get one event',
+        description: 'Includes `booking` when the event was created for a restaurant booking, so the app can link to it.',
+        security: authed,
+        parameters: [idParam('Event ID')],
+        responses: {
+          200: ok('The event', success({ event: ref('EventDetail') })),
+          401: error('Unauthenticated'),
+          404: error('Event not found (or not yours)'),
+        },
+      },
+      patch: {
+        tags: ['Events'],
+        summary: 'Edit an event',
+        description:
+          'Send only the fields to change. If the event belongs to a booking, its time, location and category are locked ' +
+          '(cancel the booking and book again to move it); title, description and reminder can still change. ' +
+          'Sending the current value of a locked field again is accepted.',
+        security: authed,
+        parameters: [idParam('Event ID')],
+        requestBody: jsonBody(ref('EventUpdate')),
+        responses: {
+          200: ok('The updated event', success({ event: ref('EventDetail') })),
+          400: error('Nothing to change, invalid value, or endTime not after startTime'),
+          401: error('Unauthenticated'),
+          404: error('Event not found (or not yours)'),
+          409: error("The event belongs to a booking and the time, location or category can't change"),
+        },
+      },
       delete: {
         tags: ['Events'],
         summary: 'Delete an event',

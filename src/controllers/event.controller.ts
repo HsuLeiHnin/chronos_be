@@ -19,8 +19,67 @@ const createEventSchema = z.object({
   reminderMinutes: z.number().int().min(0).max(10080).optional(),
 });
 
+// Text that may be cleared: an empty string or null removes it.
+const clearableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+
+// Every field is optional; only the ones sent are changed.
+const updateEventSchema = z
+  .object({
+    title: z.string().trim().min(1, 'cannot be empty').max(200).optional(),
+    description: clearableText(1000),
+    location: clearableText(200),
+    category: categorySchema.optional(),
+    startTime: dateTimeSchema.optional(),
+    endTime: dateTimeSchema.optional(),
+    reminderMinutes: z.number().int().min(0).max(10080).nullable().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), 'Send at least one field to change');
+
 export class EventController {
   private eventService = new EventService();
+
+  async get(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      if (!req.userId) {
+        throw new AppError(401, 'Authentication required');
+      }
+
+      const event = await this.eventService.getById(req.params.id.toString(), req.userId);
+      res.json({ success: true, event });
+    } catch (error) {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async update(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      if (!req.userId) {
+        throw new AppError(401, 'Authentication required');
+      }
+
+      const input = parseBody(updateEventSchema, req.body);
+
+      const event = await this.eventService.update(req.params.id.toString(), req.userId, input);
+      res.json({ success: true, event });
+    } catch (error) {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      throw error;
+    }
+  }
 
   async list(req: AuthRequest, res: Response): Promise<void> {
     try {

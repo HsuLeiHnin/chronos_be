@@ -85,13 +85,37 @@ export const resetPasswordLimiter = limiter({
   failuresOnly: true,
 });
 
+// Per logged-in user. These must run after `authenticate`.
+const byUser = (req: Request) => (req as AuthRequest).userId ?? 'anonymous';
+
+// ---------------------------------------------------------------------------
+// Profile
+// ---------------------------------------------------------------------------
+
+// Changing the email needs the current password, so failed attempts are counted
+// to stop someone with a stolen token from guessing it.
+export const profileUpdateLimiter = limiter({
+  name: 'profile-update',
+  windowMs: 15 * MINUTE,
+  limit: 10,
+  message: TOO_MANY_ATTEMPTS,
+  key: byUser,
+  failuresOnly: true,
+});
+
+export const avatarUploadLimiter = limiter({
+  name: 'avatar-upload',
+  windowMs: HOUR,
+  limit: 20,
+  message: 'Too many photo uploads. Please try again later.',
+  key: byUser,
+});
+
 // ---------------------------------------------------------------------------
 // AI assistant
 // ---------------------------------------------------------------------------
 
-// Every /ai/chat call costs money (and uses the free-tier quota), so limit it
-// per logged-in user. Must run after `authenticate`.
-const byUser = (req: Request) => (req as AuthRequest).userId ?? 'anonymous';
+// Every /ai/chat call costs money (and uses the free-tier quota), so limit it per user.
 
 export const aiPerMinuteLimiter = limiter({
   name: 'ai-minute',

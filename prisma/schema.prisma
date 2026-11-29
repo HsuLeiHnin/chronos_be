@@ -21,8 +21,21 @@ model User {
   passwordResetTokens PasswordResetToken[]
   events              Event[]
   bookings            Booking[]
+  avatar              UserAvatar?
 
   @@map("users")
+}
+
+// The profile picture lives in its own table so ordinary user queries
+// (login, auth checks) never load the image bytes.
+model UserAvatar {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data        Bytes
+  contentType String
+  updatedAt   DateTime @updatedAt
+
+  @@map("user_avatars")
 }
 
 model PasswordResetToken {
