@@ -71,6 +71,15 @@ export const functionDeclarations: FunctionDeclaration[] = [
         time: { type: Type.STRING, description: 'Preferred time, HH:mm (24 hour)' },
         partySize: { type: Type.INTEGER, description: 'Number of guests, 1-20. Default 2.' },
         price: { type: Type.INTEGER, description: 'Price range 1 (cheap) to 4 (expensive)' },
+        seating: {
+          type: Type.STRING,
+          description: 'Seating area or view the user asked for: Riverside, Indoor or Bar. Leave out if not asked.',
+        },
+        specialRequest: {
+          type: Type.STRING,
+          description:
+            "The user's special request for the restaurant, short, in their words (e.g. birthday cake, high chair). Leave out if none.",
+        },
       },
     },
   },
@@ -138,6 +147,9 @@ export const argSchemas = {
       .optional(),
     partySize: z.coerce.number().int().min(1).max(20).default(2),
     price: z.coerce.number().int().min(1).max(4).optional(),
+    // Same limits as the booking API.
+    seating: z.string().trim().min(1).max(50).optional(),
+    specialRequest: z.string().trim().min(1).max(500).optional(),
   }),
   cancel_booking: z.object({ bookingId: z.string().min(1) }),
   reply: z.object({ text: z.string().trim().min(1) }),

@@ -55,6 +55,14 @@ export interface PublicAction {
   summary: string;
   status: AIAction['status'];
   expiresAt: Date;
+  // Restaurant bookings only: what will be booked, so the app can show it.
+  details?: {
+    restaurantName: string;
+    startTime: string;
+    partySize: number;
+    seating: string | null;
+    specialRequest: string | null;
+  };
 }
 
 // Pending actions expire so an old confirm card can't be used later.
@@ -299,23 +307,35 @@ export class AIService {
     const minutes = (d: Date) => minutesOfDay(d, RESTAURANT_TIME_ZONE);
     const preferred = args.time ? Number(args.time.split(':')[0]) * 60 + Number(args.time.split(':')[1]) : undefined;
 
-    const options = restaurants.flatMap((restaurant) =>
-      restaurant.timeSlots.map((slot) => ({
-        restaurant,
-        slot,
-        distance: preferred === undefined ? 0 : Math.abs(minutes(slot.date) - preferred),
-      })),
-    );
+    // A seating wish (e.g. "Riverside") keeps only restaurants that offer it,
+    // spelled the way the restaurant lists it so the booking accepts it.
+    const wantedSeating = args.seating?.toLowerCase();
+    const seatingAt = (offered: string[]) => offered.find((option) => option.toLowerCase() === wantedSeating);
+
+    const options = restaurants
+      .filter((restaurant) => !wantedSeating || seatingAt(restaurant.seatingOptions))
+      .flatMap((restaurant) =>
+        restaurant.timeSlots.map((slot) => ({
+          restaurant,
+          slot,
+          distance: preferred === undefined ? 0 : Math.abs(minutes(slot.date) - preferred),
+        })),
+      );
 
     // Array.sort is stable, so equal distances keep the rating order.
     options.sort((a, b) => a.distance - b.distance);
     const best = options[0];
 
     if (!best) {
-      return plainReply("I couldn't find a restaurant with a free table for that. Want to try another time or day?");
+      return plainReply(
+        args.seating
+          ? `I couldn't find a free table with ${args.seating} seating for that. Want to try another time, day or seating?`
+          : "I couldn't find a restaurant with a free table for that. Want to try another time or day?",
+      );
     }
 
     const { restaurant, slot } = best;
+    const seating = wantedSeating ? seatingAt(restaurant.seatingOptions) : undefined;
 
     const action = this.registerAction(
       userId,
@@ -326,6 +346,8 @@ export class AIService {
         timeSlotId: slot.id,
         startTime: slot.date.toISOString(),
         partySize: args.partySize,
+        seating: seating ?? null,
+        specialRequest: args.specialRequest ?? null,
       },
       `Book a table for ${args.partySize} at ${restaurant.name} on ${formatHuman(slot.date, timeZone)}`,
     );
@@ -433,6 +455,8 @@ export class AIService {
           {
             timeSlotId: parameters.timeSlotId as string,
             partySize: parameters.partySize as number,
+            seating: (parameters.seating as string | null) ?? undefined,
+            specialRequest: (parameters.specialRequest as string | null) ?? undefined,
             guestName: profile.name ?? profile.email,
             addToSchedule: true,
           },
@@ -476,12 +500,22 @@ export class AIService {
   }
 
   private toPublic(action: AIAction): PublicAction {
+    const p = action.parameters;
     return {
       actionId: action.actionId,
       type: action.type,
       summary: action.summary,
       status: action.status,
       expiresAt: new Date(action.createdAt.getTime() + ACTION_TTL_MS),
+      ...(action.type === 'search_and_book_restaurant' && {
+        details: {
+          restaurantName: p.restaurantName as string,
+          startTime: p.startTime as string,
+          partySize: p.partySize as number,
+          seating: (p.seating as string | null) ?? null,
+          specialRequest: (p.specialRequest as string | null) ?? null,
+        },
+      }),
     };
   }
 

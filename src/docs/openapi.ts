@@ -274,6 +274,17 @@ export const openApiSpec = {
           summary: { type: 'string', example: 'Book a table for 2 at Baan Nam Chao Phraya on Fri 28 Nov, 20:00', description: 'Text for the confirm card' },
           status: { type: 'string', enum: ['pending', 'confirmed', 'rejected', 'completed'] },
           expiresAt: { type: 'string', format: 'date-time', description: 'Confirm before this time (15 minutes)' },
+          details: {
+            type: 'object',
+            description: 'Only for search_and_book_restaurant: the table that will be booked',
+            properties: {
+              restaurantName: { type: 'string', example: 'Baan Nam Chao Phraya' },
+              startTime: { type: 'string', format: 'date-time' },
+              partySize: { type: 'integer', example: 2 },
+              seating: { type: 'string', nullable: true, example: 'Riverside' },
+              specialRequest: { type: 'string', nullable: true, example: 'Birthday cake, please' },
+            },
+          },
         },
       },
     },

@@ -637,6 +637,34 @@
             "type": "string",
             "format": "date-time",
             "description": "Confirm before this time (15 minutes)"
+          },
+          "details": {
+            "type": "object",
+            "description": "Only for search_and_book_restaurant: the table that will be booked",
+            "properties": {
+              "restaurantName": {
+                "type": "string",
+                "example": "Baan Nam Chao Phraya"
+              },
+              "startTime": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "partySize": {
+                "type": "integer",
+                "example": 2
+              },
+              "seating": {
+                "type": "string",
+                "nullable": true,
+                "example": "Riverside"
+              },
+              "specialRequest": {
+                "type": "string",
+                "nullable": true,
+                "example": "Birthday cake, please"
+              }
+            }
           }
         }
       }
