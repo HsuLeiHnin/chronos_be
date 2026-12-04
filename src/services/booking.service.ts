@@ -10,8 +10,21 @@ const bookingInclude = {
 
 type Tx = Prisma.TransactionClient;
 
-const FREE_CANCELLATION_HOURS = 2;
+// A booking can be cancelled until this long before it starts.
+const CANCELLATION_CUTOFF_MINUTES = 60;
 const DINING_DURATION_MS = 90 * 60 * 1000;
+
+export const CANCEL_CLOSED_MESSAGE = 'A booking can only be cancelled up to 1 hour before it starts';
+
+/** Whether the user can still cancel: confirmed, and before `cancellableUntil`. */
+export function canCancel(booking: { status: string; cancellableUntil: Date | null }, now = Date.now()): boolean {
+  return booking.status === 'CONFIRMED' && (booking.cancellableUntil === null || booking.cancellableUntil.getTime() >= now);
+}
+
+// Adds `canCancel` so the app can hide or disable the cancel button.
+function describeBooking<T extends { status: string; cancellableUntil: Date | null }>(booking: T) {
+  return { ...booking, canCancel: canCancel(booking) };
+}
 
 export interface RestaurantBookingInput {
   timeSlotId: string;
@@ -39,11 +52,13 @@ function mealName(date: Date): string {
 export class BookingService {
   // Generic across booking types.
   async list(userId: string) {
-    return prisma.booking.findMany({
+    const bookings = await prisma.booking.findMany({
       where: { userId },
       include: bookingInclude,
       orderBy: { createdAt: 'desc' },
     });
+
+    return bookings.map(describeBooking);
   }
 
   async createRestaurantBooking(userId: string, restaurantId: string, input: RestaurantBookingInput) {
@@ -117,14 +132,14 @@ export class BookingService {
           guestName,
           guestPhone,
           specialRequest,
-          cancellableUntil: new Date(slot.date.getTime() - FREE_CANCELLATION_HOURS * 60 * 60 * 1000),
+          cancellableUntil: new Date(slot.date.getTime() - CANCELLATION_CUTOFF_MINUTES * 60 * 1000),
           eventId: event?.id,
           restaurantBooking: { create: { restaurantId, timeSlotId, partySize, seating } },
         },
         include: bookingInclude,
       });
 
-      return { soldOut: false as const, booking, event };
+      return { soldOut: false as const, booking: describeBooking(booking), event };
     });
   }
 
@@ -149,10 +164,20 @@ export class BookingService {
         throw new AppError(409, 'Booking is already cancelled');
       }
 
-      await tx.booking.update({
-        where: { id },
+      if (!canCancel(booking)) {
+        throw new AppError(409, CANCEL_CLOSED_MESSAGE);
+      }
+
+      // Only one of two simultaneous cancels can flip the status (the row is locked and
+      // the condition is checked again), so the seats are released exactly once.
+      const { count } = await tx.booking.updateMany({
+        where: { id, status: 'CONFIRMED' },
         data: { status: 'CANCELLED', eventId: null },
       });
+
+      if (count === 0) {
+        throw new AppError(409, 'Booking is already cancelled');
+      }
 
       if (booking.eventId) {
         await tx.event.deleteMany({ where: { id: booking.eventId } });

@@ -98,6 +98,8 @@ export const openApiSpec = {
           type: { type: 'string', enum: ['RESTAURANT', 'HOTEL', 'FLIGHT'] },
           status: { type: 'string', enum: ['CONFIRMED', 'CANCELLED'] },
           confirmationId: { type: 'string', example: 'CHR-7K2P9' },
+          cancellableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Last moment the booking can be cancelled (1 hour before it starts)' },
+          canCancel: { type: 'boolean', description: 'Confirmed and not past `cancellableUntil`. When false, deleting the event is blocked while the booking is upcoming.' },
         },
       },
       EventDetail: {
@@ -251,7 +253,8 @@ export const openApiSpec = {
           guestName: { type: 'string', nullable: true },
           guestPhone: { type: 'string', nullable: true },
           specialRequest: { type: 'string', nullable: true },
-          cancellableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Free cancellation until this time' },
+          cancellableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Last moment the booking can be cancelled (1 hour before it starts)' },
+          canCancel: { type: 'boolean', description: 'Confirmed and not past `cancellableUntil`; use it to show or hide the cancel button' },
           eventId: { type: 'string', format: 'uuid', nullable: true },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
@@ -533,7 +536,7 @@ export const openApiSpec = {
         requestBody: jsonBody(ref('EventInput')),
         responses: {
           201: ok('Event created', success({ event: ref('Event') })),
-          400: error('Missing fields, invalid dates, or endTime not after startTime'),
+          400: error('Missing fields, invalid dates, startTime in the past (5 minutes of slack), or endTime not after startTime'),
           401: error('Unauthenticated'),
         },
       },
@@ -557,13 +560,14 @@ export const openApiSpec = {
         description:
           'Send only the fields to change. If the event belongs to a booking, its time, location and category are locked ' +
           '(cancel the booking and book again to move it); title, description and reminder can still change. ' +
-          'Sending the current value of a locked field again is accepted.',
+          'Sending the current value of a locked field again is accepted. `startTime` can\'t be moved into the past (5 minutes of slack); ' +
+          'an old event can still be renamed.',
         security: authed,
         parameters: [idParam('Event ID')],
         requestBody: jsonBody(ref('EventUpdate')),
         responses: {
           200: ok('The updated event', success({ event: ref('EventDetail') })),
-          400: error('Nothing to change, invalid value, or endTime not after startTime'),
+          400: error('Nothing to change, invalid value, startTime moved into the past, or endTime not after startTime'),
           401: error('Unauthenticated'),
           404: error('Event not found (or not yours)'),
           409: error("The event belongs to a booking and the time, location or category can't change"),
@@ -572,13 +576,30 @@ export const openApiSpec = {
       delete: {
         tags: ['Events'],
         summary: 'Delete an event',
+        description:
+          'A plain event is deleted right away. An event that belongs to an **upcoming booking** can only be deleted by ' +
+          'cancelling that booking too (seats are released), and the app must confirm this with the user first: show a popup, ' +
+          'then repeat the call with `cancelBooking=true`. Without it the call returns 409. ' +
+          'It also returns 409 when the booking starts in less than 1 hour (`booking.canCancel` is false in `GET /events/{id}`). ' +
+          'Once the booking has started, deleting the event only removes the calendar entry.',
         security: authed,
-        parameters: [idParam('Event ID')],
+        parameters: [
+          idParam('Event ID'),
+          { name: 'cancelBooking', in: 'query', schema: { type: 'boolean', default: false }, description: 'Confirms that the booking behind the event is cancelled too' },
+        ],
         responses: {
-          200: ok('Event deleted', success({ message: message('Event deleted successfully') })),
+          200: ok(
+            'Event deleted (and the booking cancelled, when `cancelledBookingId` is present)',
+            success({
+              message: message('Event deleted and booking cancelled'),
+              cancelledBookingId: { type: 'string', format: 'uuid', description: 'Only present when a booking was cancelled' },
+            }),
+          ),
+          400: error('cancelBooking is not true or false'),
           401: error('Unauthenticated'),
           403: error('Not your event'),
           404: error('Event not found'),
+          409: error('The event has an upcoming booking: `cancelBooking=true` is needed, or the booking can no longer be cancelled (less than 1 hour before it starts)'),
         },
       },
     },
@@ -591,18 +612,23 @@ export const openApiSpec = {
         description:
           'Only restaurants with at least one bookable slot are returned, best rated first. ' +
           'Each restaurant carries only the slots that match the filters. ' +
-          'With `lat` and `lng` only restaurants within `radiusKm` are returned, nearest first, each with a `distanceKm`; ' +
-          'restaurants without coordinates are left out. Without them, the order is best rated first.',
+          '**Where to search:** a `location` the user typed or picked wins; otherwise the user\'s position (`lat`, `lng`) is used; ' +
+          'with neither, all restaurants are searched. ' +
+          'With only `lat` and `lng`, restaurants within `radiusKm` are returned, nearest first, each with a `distanceKm`; ' +
+          'restaurants without coordinates are left out. ' +
+          'With a `location`, only restaurants matching it are returned and `radiusKm` is ignored; if `lat` and `lng` are also sent, ' +
+          'each result gets a `distanceKm` and the nearest come first (restaurants without coordinates last). ' +
+          'Without `lat` and `lng`, the order is best rated first.',
         security: authed,
         parameters: [
           { name: 'date', in: 'query', schema: { type: 'string', format: 'date' }, description: 'Defaults to all upcoming slots' },
           { name: 'time', in: 'query', schema: { type: 'string', example: '19:30' }, description: 'HH:mm. Keeps slots within 90 minutes of it.' },
           { name: 'partySize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 }, description: 'Only slots with at least this many seats left' },
           { name: 'price', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 4 } },
-          { name: 'location', in: 'query', schema: { type: 'string', example: 'Bang Rak, Bangkok' }, description: 'Matches neighbourhood, city or address; every comma-separated part must match' },
-          { name: 'lat', in: 'query', schema: { type: 'number', minimum: -90, maximum: 90, example: 13.7563 }, description: 'User latitude for a "near me" search. Send together with `lng`.' },
+          { name: 'location', in: 'query', schema: { type: 'string', example: 'Bang Rak, Bangkok' }, description: 'A place the user typed or picked. Matches neighbourhood, city or address, case-insensitively; every comma-separated part must match. Takes priority over `lat`/`lng` as the search area. An empty value is ignored.' },
+          { name: 'lat', in: 'query', schema: { type: 'number', minimum: -90, maximum: 90, example: 13.7563 }, description: 'The user\'s current latitude. Used as the search centre when no `location` is given. Send together with `lng`.' },
           { name: 'lng', in: 'query', schema: { type: 'number', minimum: -180, maximum: 180, example: 100.5018 }, description: 'User longitude. Send together with `lat`.' },
-          { name: 'radiusKm', in: 'query', schema: { type: 'number', minimum: 0.1, maximum: 200, default: 30 }, description: 'Search radius around `lat`/`lng` (default 30). Needs `lat` and `lng`.' },
+          { name: 'radiusKm', in: 'query', schema: { type: 'number', minimum: 0.1, maximum: 200, default: 30 }, description: 'Search radius around `lat`/`lng` in km (default 30). Needs `lat` and `lng`. Ignored when `location` is given.' },
           { name: 'tag', in: 'query', schema: { type: 'array', items: { type: 'string' }, example: ['Thai', 'Riverside'] }, style: 'form', explode: false, description: 'Filter chips, matched case-insensitively against cuisine and tags. All must match. Comma-separated or repeated.' },
         ],
         responses: {
@@ -737,7 +763,8 @@ export const openApiSpec = {
         tags: ['Bookings'],
         summary: 'Cancel a booking',
         description:
-          'Sets the status to CANCELLED (the record is kept), releases the slot and removes the linked calendar event.',
+          'Sets the status to CANCELLED (the record is kept), releases the slot and removes the linked calendar event. ' +
+          'Only possible until 1 hour before the booking starts (`cancellableUntil`, `canCancel`).',
         security: authed,
         parameters: [idParam('Booking ID')],
         responses: {
@@ -745,7 +772,7 @@ export const openApiSpec = {
           401: error('Unauthenticated'),
           403: error('Not your booking'),
           404: error('Booking not found'),
-          409: error('Already cancelled'),
+          409: error('Already cancelled, or less than 1 hour before it starts'),
         },
       },
     },

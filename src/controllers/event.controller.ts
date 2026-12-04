@@ -134,8 +134,21 @@ export class EventController {
       }
 
       const { id } = req.params;
-      await this.eventService.remove(id.toString(), req.userId);
-      res.json({ success: true, message: 'Event deleted successfully' });
+      const flag = req.query.cancelBooking;
+
+      if (flag !== undefined && flag !== 'true' && flag !== 'false') {
+        throw new AppError(400, 'cancelBooking must be true or false');
+      }
+
+      const { cancelledBookingId } = await this.eventService.remove(id.toString(), req.userId, {
+        cancelBooking: flag === 'true',
+      });
+
+      res.json({
+        success: true,
+        message: cancelledBookingId ? 'Event deleted and booking cancelled' : 'Event deleted successfully',
+        ...(cancelledBookingId && { cancelledBookingId }),
+      });
     } catch (error) {
       if (error instanceof AppError) {
         res.status(error.statusCode).json({ success: false, message: error.message });

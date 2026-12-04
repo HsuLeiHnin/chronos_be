@@ -9,9 +9,16 @@ export interface SearchRestaurantsInput {
   time?: string;
   partySize?: number;
   price?: number;
-  /** Free text such as "Silom" or "Silom, Bangkok"; every comma-separated part must match. */
+  /**
+   * A place the user typed or picked, such as "Thonglor" or "Silom, Bangkok"; every comma-separated
+   * part must match the neighbourhood, city or address. It replaces the user's position as the
+   * search area (see `near`).
+   */
   location?: string;
-  /** The user's position. Only restaurants within `radiusKm` are returned, nearest first, with `distanceKm`. */
+  /**
+   * The user's position. Without `location` it is the search centre: only restaurants within
+   * `radiusKm` are returned. With `location` it is only used to add `distanceKm` and sort nearest first.
+   */
   near?: { lat: number; lng: number; radiusKm: number };
   /** Filter chips such as ["Portuguese", "Riverside"]; matched against cuisine and tags (all must match). */
   tags?: string[];
@@ -135,13 +142,23 @@ export class RestaurantService {
 
     if (!near) return results;
 
-    // Restaurants without coordinates can't be placed, so a "near me" search skips them.
+    // A place the user gave wins over their position: nothing is cut off by distance, and the
+    // position only adds `distanceKm` and puts the nearest first. Without a place, the position
+    // is the search centre and `radiusKm` applies.
+    const placeGiven = Boolean(locationParts?.length);
+
     return results
       .flatMap((restaurant) => {
-        if (restaurant.latitude === null || restaurant.longitude === null) return [];
+        if (restaurant.latitude === null || restaurant.longitude === null) {
+          // Can't be placed on the map: skipped by "near me", but listed (last) for a typed place.
+          return placeGiven ? [{ ...restaurant, rawKm: Infinity }] : [];
+        }
 
         const km = distanceKm(near.lat, near.lng, restaurant.latitude, restaurant.longitude);
-        return km <= near.radiusKm ? [{ ...restaurant, distanceKm: Math.round(km * 10) / 10, rawKm: km }] : [];
+
+        if (!placeGiven && km > near.radiusKm) return [];
+
+        return [{ ...restaurant, distanceKm: Math.round(km * 10) / 10, rawKm: km }];
       })
       .sort((a, b) => a.rawKm - b.rawKm || a.name.localeCompare(b.name))
       .map(({ rawKm, ...restaurant }) => restaurant);

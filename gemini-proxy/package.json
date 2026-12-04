@@ -1,0 +1,6 @@
+{
+  "name": "chronos-gemini-proxy",
+  "private": true,
+  "type": "module",
+  "description": "Relays Chronos backend calls to the Gemini API from a US region."
+}

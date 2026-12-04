@@ -35,6 +35,11 @@ export const config = {
     .split(',')
     .map((model) => model.trim())
     .filter(Boolean),
+  // Optional relay for Gemini calls (see gemini-proxy/). Gemini refuses requests from
+  // some server IPs ("User location is not supported"), so production can send them
+  // through a small function in a US region instead.
+  llmProxyUrl: process.env.LLM_PROXY_URL || '',
+  llmProxySecret: process.env.LLM_PROXY_SECRET || '',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   // Email via Resend (https://resend.com). Without a key no email is sent.
   resendApiKey: process.env.RESEND_API_KEY || '',

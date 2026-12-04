@@ -5,9 +5,10 @@ import prisma from '../config/database';
 import { config } from '../config/app.config';
 import { AppError } from '../middleware/error.middleware';
 import { parseDate } from '../utils/date';
+import { createProxyFetch } from '../utils/llm-proxy';
 import { formatClock, formatHuman, safeTimezone } from '../utils/time';
-import { EventService } from './event.service';
-import { BookingService } from './booking.service';
+import { EventService, isInPast } from './event.service';
+import { BookingService, CANCEL_CLOSED_MESSAGE, canCancel } from './booking.service';
 import { RestaurantService } from './restaurant.service';
 import { UserService } from './user.service';
 import {
@@ -85,7 +86,19 @@ export class AIService {
       throw new AppError(503, 'The AI assistant is not configured');
     }
 
-    this.client ??= new GoogleGenAI({ apiKey: config.llmApiKey, httpOptions: { timeout: 12000 } });
+    if (config.llmProxyUrl && !config.llmProxySecret) {
+      console.error('LLM_PROXY_URL is set but LLM_PROXY_SECRET is not');
+      throw new AppError(503, 'The AI assistant is not configured');
+    }
+
+    this.client ??= new GoogleGenAI({
+      apiKey: config.llmApiKey,
+      httpOptions: {
+        // The relay adds a round trip to the US, so allow a little longer.
+        timeout: config.llmProxyUrl ? 20000 : 12000,
+        ...(config.llmProxyUrl && { fetch: createProxyFetch(config.llmProxyUrl, config.llmProxySecret) }),
+      },
+    });
     return this.client;
   }
 
@@ -212,6 +225,10 @@ export class AIService {
     args: z.output<typeof argSchemas.create_event>,
     timeZone: string,
   ): Promise<ChatResult> {
+    if (isInPast(args.startTime)) {
+      return plainReply('That time has already passed. When would you like to schedule it instead?');
+    }
+
     if (args.endTime <= args.startTime) {
       return plainReply('The end time has to be after the start time. When should it end?');
     }
@@ -234,17 +251,28 @@ export class AIService {
   }
 
   private async proposeCancelEvent(userId: string, eventId: string, timeZone: string): Promise<ChatResult> {
-    const event = await prisma.event.findFirst({ where: { id: eventId, userId } });
+    const event = await prisma.event.findFirst({
+      where: { id: eventId, userId },
+      include: { booking: true },
+    });
 
     if (!event) {
       return plainReply("I couldn't find that event on your calendar.");
     }
 
+    // An event with an upcoming booking can't be deleted without cancelling the booking.
+    const booking = event.booking?.status === 'CONFIRMED' && event.startTime.getTime() > Date.now() ? event.booking : null;
+
+    if (booking && !canCancel(booking)) {
+      return plainReply(`That event belongs to a booking. ${CANCEL_CLOSED_MESSAGE}.`);
+    }
+
     const action = this.registerAction(
       userId,
       'cancel_event',
-      { eventId: event.id },
-      `Delete "${event.title}" on ${formatHuman(event.startTime, timeZone)}`,
+      { eventId: event.id, cancelBooking: booking !== null },
+      `Delete "${event.title}" on ${formatHuman(event.startTime, timeZone)}` +
+        (booking ? ` and cancel its booking (${booking.confirmationId})` : ''),
     );
 
     return this.proposal('Shall I remove this event?', action);
@@ -312,6 +340,10 @@ export class AIService {
 
     if (!booking) {
       return plainReply("I couldn't find that booking.");
+    }
+
+    if (!canCancel(booking)) {
+      return plainReply(`${CANCEL_CLOSED_MESSAGE}.`);
     }
 
     const details = booking.restaurantBooking;
@@ -385,8 +417,10 @@ export class AIService {
       }
 
       case 'cancel_event': {
-        await this.eventService.remove(parameters.eventId as string, action.userId);
-        return { message: 'Event cancelled' };
+        const { cancelledBookingId } = await this.eventService.remove(parameters.eventId as string, action.userId, {
+          cancelBooking: parameters.cancelBooking === true,
+        });
+        return { message: cancelledBookingId ? 'Event deleted and booking cancelled' : 'Event cancelled' };
       }
 
       case 'search_and_book_restaurant': {

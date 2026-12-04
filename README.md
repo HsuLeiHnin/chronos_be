@@ -72,16 +72,16 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/events?from=&to=&category=` | List events in a date range, optionally by category |
-| POST | `/events` | Create an event (title, times, optional location, category, reminder) |
+| POST | `/events` | Create an event (title, times, optional location, category, reminder). `startTime` can't be in the past (5 minutes of slack) |
 | GET | `/events/:id` | Get one event (with its booking, if any) |
-| PATCH | `/events/:id` | Edit an event; time, place and category are locked while a booking owns it |
-| DELETE | `/events/:id` | Cancel (delete) an event |
+| PATCH | `/events/:id` | Edit an event; time, place and category are locked while a booking owns it, and `startTime` can't be moved into the past |
+| DELETE | `/events/:id` | Delete an event. If it belongs to an upcoming booking the booking is cancelled too, which needs `?cancelBooking=true` (the app asks the user first) |
 
 ### Restaurants
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/restaurants?date=&time=&partySize=&price=&location=&tag=&lat=&lng=&radiusKm=` | Search restaurants with open slots (`tag` = filter chips such as `Thai,Riverside`). With `lat` and `lng` (the phone's GPS position) only restaurants within `radiusKm` (default 30) are returned, nearest first, with `distanceKm` |
+| GET | `/restaurants?date=&time=&partySize=&price=&location=&tag=&lat=&lng=&radiusKm=` | Search restaurants with open slots (`tag` = filter chips such as `Thai,Riverside`). A typed/picked `location` wins; otherwise `lat` and `lng` (the phone's GPS position) are the centre: restaurants within `radiusKm` (default 30), nearest first, with `distanceKm`. With both, `location` filters and the GPS position only sorts and adds `distanceKm` |
 | GET | `/restaurants/:id` | Restaurant details |
 | GET | `/restaurants/:id/reviews?limit=&offset=&sort=` | Guest reviews, paged; `sort` is `newest` (default), `highest` or `lowest` |
 | GET | `/restaurants/:id/slots?date=&partySize=` | List time slots, with seats `remaining` and whether each is `bookable` |
@@ -91,8 +91,13 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/bookings` | List the user's bookings of every type (cancelled ones have `status: CANCELLED`) |
-| DELETE | `/bookings/:id` | Cancel a booking; keeps the record, releases the slot and removes its event |
+| DELETE | `/bookings/:id` | Cancel a booking; keeps the record, releases the slot and removes its event. Not possible in the last hour before it starts (`canCancel` is false) |
 | POST | `/restaurants/:id/bookings` | Book seats at a slot (party size, guest details, optional seating and special request); optionally adds a calendar event, or returns "sold out" |
+
+**Cancelling:** a booking can be cancelled until 1 hour before it starts (`cancellableUntil`; each booking
+also carries `canCancel`). Deleting the calendar event of an upcoming booking cancels the booking too, so the
+app should show a confirmation popup and then call `DELETE /events/:id?cancelBooking=true`. Once the booking
+has started, deleting the event only removes the calendar entry. The AI assistant follows the same rules.
 
 Listing and cancelling are generic. Each booking type has its own create
 endpoint and detail table, so hotels and flights can be added the same way.
@@ -192,6 +197,25 @@ Emails are sent through [Resend](https://resend.com) over HTTPS, so they work on
 3. `MAIL_FROM` defaults to `onboarding@resend.dev`, which Resend only lets you send to **your own
    Resend account email**. To email other users, verify a domain in Resend and set
    `MAIL_FROM="Chronos <noreply@yourdomain.com>"`.
+
+## Gemini relay (production)
+
+Gemini decides "where the user is" from the IP address of the server that calls it, not from the
+phone. It refused calls from the Render Singapore server with "User location is not supported for the
+API use", so production sends Gemini calls through a small function in `gemini-proxy/`, which runs on
+Vercel in Washington, D.C. (`iad1`). Everything else (database, API, app) stays on Render.
+
+The relay only accepts `POST` requests for `models/<model>:generateContent` (or `countTokens`) that carry
+the shared secret, so it can't be used as an open proxy. The Gemini API key stays on Render and is
+passed through; Vercel never stores it.
+
+1. Generate a secret: `openssl rand -hex 32`.
+2. On Vercel, import this repository as a new project, set **Root Directory** to `gemini-proxy`, add the
+   environment variable `PROXY_SECRET` with that secret, and deploy.
+3. On Render, set `LLM_PROXY_URL=https://<your-project>.vercel.app/api/gemini` and
+   `LLM_PROXY_SECRET` to the same secret, then redeploy.
+
+Locally, leave `LLM_PROXY_URL` empty to call Gemini directly.
 
 ## Related
 
