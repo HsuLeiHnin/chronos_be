@@ -94,8 +94,9 @@ export class AIService {
     this.client ??= new GoogleGenAI({
       apiKey: config.llmApiKey,
       httpOptions: {
-        // The relay adds a round trip to the US, so allow a little longer.
-        timeout: config.llmProxyUrl ? 20000 : 12000,
+        // The relay adds a round trip to the US, and on a free Render plan it sleeps when
+        // idle and can take up to a minute to wake, so allow much longer through it.
+        timeout: config.llmProxyUrl ? 60000 : 12000,
         ...(config.llmProxyUrl && { fetch: createProxyFetch(config.llmProxyUrl, config.llmProxySecret) }),
       },
     });

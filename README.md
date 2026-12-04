@@ -202,18 +202,24 @@ Emails are sent through [Resend](https://resend.com) over HTTPS, so they work on
 
 Gemini decides "where the user is" from the IP address of the server that calls it, not from the
 phone. It refused calls from the Render Singapore server with "User location is not supported for the
-API use", so production sends Gemini calls through a small function in `gemini-proxy/`, which runs on
-Vercel in Washington, D.C. (`iad1`). Everything else (database, API, app) stays on Render.
+API use", so production sends Gemini calls through a small relay in `gemini-proxy/` that runs in a US
+region. Everything else (database, API, app) stays on Render Singapore.
 
 The relay only accepts `POST` requests for `models/<model>:generateContent` (or `countTokens`) that carry
 the shared secret, so it can't be used as an open proxy. The Gemini API key stays on Render and is
 passed through; Vercel never stores it.
 
 1. Generate a secret: `openssl rand -hex 32`.
-2. On Vercel, import this repository as a new project, set **Root Directory** to `gemini-proxy`, add the
-   environment variable `PROXY_SECRET` with that secret, and deploy.
-3. On Render, set `LLM_PROXY_URL=https://<your-project>.vercel.app/api/gemini` and
-   `LLM_PROXY_SECRET` to the same secret, then redeploy.
+2. Deploy the relay with the environment variable `PROXY_SECRET` set to that secret, either:
+   - **Render** (what we use): a new Web Service from this repository with Region **Oregon** (or any
+     US region), Root Directory `gemini-proxy`, Build Command `npm install`, Start Command `npm start`
+     and Health Check Path `/health`. On the free plan it sleeps after 15 idle minutes and takes up to a
+     minute to wake, so the first AI message after a pause is slow; open `/health` before a demo.
+   - **Vercel**: a new project with Root Directory `gemini-proxy` and no build settings. It runs in
+     Washington, D.C. (`iad1`, set in `vercel.json`) and doesn't sleep.
+3. On the backend service, set `LLM_PROXY_URL` to the relay's address plus `/api/gemini`
+   (e.g. `https://chronos-gemini-proxy.onrender.com/api/gemini`) and `LLM_PROXY_SECRET` to the same
+   secret, then redeploy.
 
 Locally, leave `LLM_PROXY_URL` empty to call Gemini directly.
 
