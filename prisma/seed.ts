@@ -1,5 +1,6 @@
 import prisma from '../src/config/database';
 import { legacyRestaurantNames, restaurants } from './mock-restaurants';
+import { RESTAURANT_TIME_ZONE, zonedDateParts, zonedDateTime } from '../src/utils/time';
 
 // Kept small on purpose (50 restaurants x 2 slots x 3 days = 300 rows) because of the
 // database size limit. Raise it, or re-run the seed, to get slots for later days.
@@ -36,12 +37,12 @@ async function seed() {
       newReviews += count;
     }
 
+    // Slot times are Bangkok wall-clock times, whatever time zone this script runs in.
+    const today = zonedDateParts(new Date(), RESTAURANT_TIME_ZONE);
     for (let day = 0; day < DAYS_AHEAD; day++) {
       for (const time of slotTimes) {
         const [hours, minutes] = time.split(':').map(Number);
-        const date = new Date();
-        date.setDate(date.getDate() + day);
-        date.setHours(hours, minutes, 0, 0);
+        const date = zonedDateTime(today.year, today.month, today.day + day, hours, minutes, RESTAURANT_TIME_ZONE);
 
         slots.push({ restaurantId: restaurant.id, date, capacity });
       }

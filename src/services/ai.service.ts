@@ -6,7 +6,7 @@ import { config } from '../config/app.config';
 import { AppError } from '../middleware/error.middleware';
 import { parseDate } from '../utils/date';
 import { createProxyFetch } from '../utils/llm-proxy';
-import { formatClock, formatHuman, safeTimezone } from '../utils/time';
+import { RESTAURANT_TIME_ZONE, formatClock, formatHuman, minutesOfDay, safeTimezone } from '../utils/time';
 import { EventService, isInPast } from './event.service';
 import { BookingService, CANCEL_CLOSED_MESSAGE, canCancel } from './booking.service';
 import { RestaurantService } from './restaurant.service';
@@ -296,7 +296,7 @@ export class AIService {
     // Search already drops sold-out slots and slots too small for the party.
     // Restaurants come best-rated first. With a preferred time, take the table
     // closest to it (rating only breaks ties); otherwise the best-rated one.
-    const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes();
+    const minutes = (d: Date) => minutesOfDay(d, RESTAURANT_TIME_ZONE);
     const preferred = args.time ? Number(args.time.split(':')[0]) * 60 + Number(args.time.split(':')[1]) : undefined;
 
     const options = restaurants.flatMap((restaurant) =>

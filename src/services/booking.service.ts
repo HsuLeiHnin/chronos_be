@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { AppError } from '../middleware/error.middleware';
+import { RESTAURANT_TIME_ZONE, minutesOfDay } from '../utils/time';
 
 const bookingInclude = {
   event: true,
@@ -43,7 +44,7 @@ function newConfirmationId(): string {
 }
 
 function mealName(date: Date): string {
-  const hour = date.getHours();
+  const hour = Math.floor(minutesOfDay(date, RESTAURANT_TIME_ZONE) / 60);
   if (hour < 11) return 'Breakfast';
   if (hour < 16) return 'Lunch';
   return 'Dinner';

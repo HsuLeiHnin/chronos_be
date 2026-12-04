@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
 import { AppError } from '../middleware/error.middleware';
 import { distanceKm } from '../utils/geo';
+import { RESTAURANT_TIME_ZONE, minutesOfDay, zonedDateTime } from '../utils/time';
 
 export interface SearchRestaurantsInput {
   date?: Date;
-  /** Preferred time "HH:mm"; only slots within TIME_WINDOW_MINUTES of it are returned. */
+  /** Preferred time "HH:mm" in restaurant time; only slots within TIME_WINDOW_MINUTES of it are returned. */
   time?: string;
   partySize?: number;
   price?: number;
@@ -24,12 +25,16 @@ export interface SearchRestaurantsInput {
   tags?: string[];
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const TIME_WINDOW_MINUTES = 90;
 
+// The whole calendar day in restaurant time. parseDate turns "YYYY-MM-DD" into that day's
+// midnight in the server's time zone, so the server-local getters give back the day asked for.
 function dayRange(date: Date): { gte: Date; lt: Date } {
-  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  return { gte: start, lt: new Date(start.getTime() + DAY_MS) };
+  const [year, month, day] = [date.getFullYear(), date.getMonth(), date.getDate()];
+  return {
+    gte: zonedDateTime(year, month, day, 0, 0, RESTAURANT_TIME_ZONE),
+    lt: zonedDateTime(year, month, day + 1, 0, 0, RESTAURANT_TIME_ZONE),
+  };
 }
 
 // A slot is bookable for `partySize` guests if the seats are left and it's in the future.
@@ -132,7 +137,7 @@ export class RestaurantService {
           .filter((slot) => slot.bookable)
           .filter((slot) => {
             if (preferred === undefined) return true;
-            const minutes = slot.date.getHours() * 60 + slot.date.getMinutes();
+            const minutes = minutesOfDay(slot.date, RESTAURANT_TIME_ZONE);
             return Math.abs(minutes - preferred) <= TIME_WINDOW_MINUTES;
           });
 
