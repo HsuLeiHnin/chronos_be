@@ -165,9 +165,12 @@ user confirms them (within 15 minutes). `get_schedule` is read-only and runs imm
   
 ## Limitations
 
-- Restaurant data is mock: 50 made-up restaurants in Bangkok (5 with sample reviews), defined in
-  `prisma/mock-restaurants.ts` and loaded by `npm run db:seed`. The seed creates 2 slots a day for the next
-  3 days, so re-run it before a demo. There are no real suppliers or payments.
+- Restaurant data is mock: 52 made-up restaurants in Bangkok (5 with sample reviews), defined in
+  `prisma/mock-restaurants.ts` and loaded by `npm run db:seed`. Most are in the test areas (Khet Don Mueang,
+  Khet Bang Khen, Khet Lak Si, Siam, Sukhumvit and Bang Na); other areas have one or two. The seed creates
+  2 slots a day from 6 to 12 December 2026 (`FIRST_SLOT_DAY` and `LAST_SLOT_DAY` in `prisma/seed.ts`), so
+  change those dates and re-run it for other days. Re-running also removes mock restaurants that were
+  dropped from the list, unless someone has booked them. There are no real suppliers or payments.
 - "Near me" uses the position the app sends with the request. The server does not store it.
 - Free hosting tiers may sleep or limit the database when idle.
 - Not professionally security-audited.

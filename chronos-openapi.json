@@ -2003,7 +2003,7 @@
               "type": "string",
               "example": "Bang Rak, Bangkok"
             },
-            "description": "A place the user typed or picked. Matches neighbourhood, city or address, case-insensitively; every comma-separated part must match. Takes priority over `lat`/`lng` as the search area. An empty value is ignored."
+            "description": "A place the user typed or picked. Matches neighbourhood, city or address, ignoring case and spaces (`Laksi` finds `Lak Si`); every comma-separated part must match. Takes priority over `lat`/`lng` as the search area. An empty value is ignored."
           },
           {
             "name": "lat",

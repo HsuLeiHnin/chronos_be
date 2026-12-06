@@ -12,7 +12,8 @@ export interface SearchRestaurantsInput {
   price?: number;
   /**
    * A place the user typed or picked, such as "Thonglor" or "Silom, Bangkok"; every comma-separated
-   * part must match the neighbourhood, city or address. It replaces the user's position as the
+   * part must be found in the neighbourhood, city or address, ignoring case and spaces ("Laksi" finds
+   * "Lak Si"). It replaces the user's position as the
    * search area (see `near`).
    */
   location?: string;
@@ -41,6 +42,12 @@ function dayRange(date: Date): { gte: Date; lt: Date } {
 function describeSlot<T extends { capacity: number; booked: number; date: Date }>(slot: T, partySize = 1) {
   const remaining = Math.max(slot.capacity - slot.booked, 0);
   return { ...slot, remaining, bookable: remaining >= partySize && slot.date.getTime() > Date.now() };
+}
+
+// Place names are compared without case, spaces, dots and dashes, so "Laksi" finds "Lak Si",
+// "Bangkhen" finds "Bang Khen" and "Don Muang" finds "Don Mueang".
+function squash(text: string): string {
+  return text.toLowerCase().replace(/[\s.\-_'’]/g, '').replace(/muang/g, 'mueang');
 }
 
 // Minutes since midnight for an "HH:mm" string, or undefined if it isn't one.
@@ -100,16 +107,6 @@ export class RestaurantService {
       .map((part) => part.trim())
       .filter(Boolean);
 
-    if (locationParts?.length) {
-      where.AND = locationParts.map((part) => ({
-        OR: [
-          { neighborhood: { contains: part, mode: 'insensitive' as const } },
-          { city: { contains: part, mode: 'insensitive' as const } },
-          { address: { contains: part, mode: 'insensitive' as const } },
-        ],
-      }));
-    }
-
     const restaurants = await prisma.restaurant.findMany({
       where,
       include: {
@@ -127,6 +124,11 @@ export class RestaurantService {
     // `capacity - booked >= partySize` compares columns, which Prisma's `where`
     // can't express, so slot availability (and tag matching) is done here.
     const results = restaurants
+      .filter((restaurant) => {
+        if (!locationParts?.length) return true;
+        const places = [restaurant.neighborhood, restaurant.city, restaurant.address].filter(Boolean).map((p) => squash(p!));
+        return locationParts.every((part) => places.some((place) => place.includes(squash(part))));
+      })
       .filter((restaurant) => {
         const labels = [restaurant.cuisine, ...restaurant.tags].filter(Boolean).map((l) => l!.toLowerCase());
         return wanted.every((tag) => labels.includes(tag));
