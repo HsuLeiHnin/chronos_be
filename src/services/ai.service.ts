@@ -76,6 +76,13 @@ const pendingActions = new Map<string, AIAction>();
 
 const clip = (text: string) => text.slice(0, MAX_REPLY_CHARS);
 
+// Compares words without case, accents or spaces, so "cafe" finds "Café".
+const normalise = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f\s'’.-]/g, '')
+    .toLowerCase();
+
 const plainReply = (reply: string, suggestions: string[] = []): ChatResult => ({
   reply: clip(reply),
   pendingAction: null,
@@ -299,6 +306,7 @@ export class AIService {
       time: args.time,
       partySize: args.partySize,
       price: args.price,
+      location: args.location,
     });
 
     // Search already drops sold-out slots and slots too small for the party.
@@ -312,8 +320,18 @@ export class AIService {
     const wantedSeating = args.seating?.toLowerCase();
     const seatingAt = (offered: string[]) => offered.find((option) => option.toLowerCase() === wantedSeating);
 
+    // Cuisine also covers food words such as "ramen" or "pizza".
+    const wantedFood = args.cuisine ? normalise(args.cuisine) : '';
+    const wantedName = args.restaurantName ? normalise(args.restaurantName) : '';
+    const serves = (restaurant: { cuisine: string | null; tags: string[]; popularDishes: string[] }) =>
+      [restaurant.cuisine ?? '', ...restaurant.tags, ...restaurant.popularDishes].some((label) =>
+        normalise(label).includes(wantedFood),
+      );
+
     const options = restaurants
       .filter((restaurant) => !wantedSeating || seatingAt(restaurant.seatingOptions))
+      .filter((restaurant) => !wantedFood || serves(restaurant))
+      .filter((restaurant) => !wantedName || normalise(restaurant.name).includes(wantedName))
       .flatMap((restaurant) =>
         restaurant.timeSlots.map((slot) => ({
           restaurant,
@@ -327,10 +345,20 @@ export class AIService {
     const best = options[0];
 
     if (!best) {
+      // A cuisine nobody serves is worth saying plainly: another day would not help.
+      if (wantedFood) {
+        const all = await prisma.restaurant.findMany({ select: { cuisine: true, tags: true, popularDishes: true } });
+        if (!all.some(serves)) {
+          const cuisines = [...new Set(all.flatMap((restaurant) => restaurant.cuisine ?? []))].sort();
+          return plainReply(`I don't have any ${args.cuisine} restaurants. I can book: ${cuisines.join(', ')}.`);
+        }
+      }
+
+      const wanted = [args.cuisine, args.restaurantName, args.location && `in ${args.location}`, args.seating && `with ${args.seating} seating`]
+        .filter(Boolean)
+        .join(' ');
       return plainReply(
-        args.seating
-          ? `I couldn't find a free table with ${args.seating} seating for that. Want to try another time, day or seating?`
-          : "I couldn't find a restaurant with a free table for that. Want to try another time or day?",
+        `I couldn't find a free table${wanted ? ` for ${wanted}` : ''} then. Want to try another time, day or place?`,
       );
     }
 
