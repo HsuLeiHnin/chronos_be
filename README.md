@@ -165,7 +165,10 @@ user confirms them (within 15 minutes). `get_schedule` is read-only and runs imm
   
 ## Limitations
 
-- Restaurant data is mock: 52 made-up restaurants in Bangkok (5 with sample reviews), defined in
+- Menus and photos are copied from the [Fake Restaurant API](https://fakerestaurantapi.runasp.net)
+  (`prisma/mock-menus.ts`). The photos load from its server, so they disappear if it is down. Its
+  dishes are mostly Indian, so some cuisines only have loosely matching ones.
+- Restaurant data is mock: 52 made-up restaurants in Bangkok (all with sample reviews), defined in
   `prisma/mock-restaurants.ts` and loaded by `npm run db:seed`. Most are in the test areas (Khet Don Mueang,
   Khet Bang Khen, Khet Lak Si, Siam, Sukhumvit and Bang Na); other areas have one or two. The seed creates
   2 slots a day from 6 to 12 December 2026 (`FIRST_SLOT_DAY` and `LAST_SLOT_DAY` in `prisma/seed.ts`), so

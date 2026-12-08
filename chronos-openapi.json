@@ -463,6 +463,27 @@
             "type": "string",
             "nullable": true
           },
+          "menu": {
+            "type": "array",
+            "description": "Dishes on offer. Prices are in Thai baht.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "integer"
+                },
+                "imageUrl": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "opensAt": {
             "type": "string",
             "nullable": true,

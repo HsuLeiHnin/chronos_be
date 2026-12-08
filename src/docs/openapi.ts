@@ -210,6 +210,19 @@ export const openApiSpec = {
           rating: { type: 'number', nullable: true, example: 4.6 },
           reviewCount: { type: 'integer', example: 1200 },
           imageUrl: { type: 'string', nullable: true },
+          menu: {
+            type: 'array',
+            description: 'Dishes on offer. Prices are in Thai baht.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                description: { type: 'string' },
+                price: { type: 'integer' },
+                imageUrl: { type: 'string' },
+              },
+            },
+          },
           opensAt: { type: 'string', nullable: true, example: '11:30', description: 'HH:mm, local to the restaurant' },
           closesAt: { type: 'string', nullable: true, example: '22:30' },
         },

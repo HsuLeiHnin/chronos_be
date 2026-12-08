@@ -111,6 +111,8 @@ model Restaurant {
   rating         Float?
   reviewCount    Int      @default(0)
   imageUrl       String?
+  // Dishes as [{ name, description, price (baht), imageUrl }].
+  menu           Json     @default("[]")
   // Decimal degrees (WGS84). Restaurants without them are left out of "near me" searches.
   latitude       Float?
   longitude      Float?

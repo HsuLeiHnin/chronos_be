@@ -4,10 +4,13 @@
 // Most restaurants are in the areas the app is tested in: Khet Don Mueang, Khet Bang Khen,
 // Khet Lak Si, Siam, Sukhumvit and Bang Na. Everywhere else has only one or two.
 //
-// The first five are written out in full, with sample reviews. The rest are
-// described briefly and expanded by `expand()`; they have no reviews, because
-// reviews are not used by the app yet. Each restaurant has two bookable slots a
-// day (see the seed for the dates) to keep the database small.
+// The first five are written out in full, with hand-written reviews. The rest are
+// described briefly and expanded by `expand()`; their reviews are generated (see
+// mock-reviews.ts). Each restaurant has two bookable slots a day (see the seed for
+// the dates) to keep the database small.
+
+import { MenuDish, menuFor } from './mock-menus';
+import { reviewsFor } from './mock-reviews';
 
 export interface MockReview {
   author: string;
@@ -36,6 +39,9 @@ export interface MockRestaurant {
   slotTimes: string[];
   capacity: number;
   reviews: MockReview[];
+  // Added from the cuisine, see mock-menus.ts.
+  imageUrl?: string;
+  menu?: MenuDish[];
 }
 
 const detailed: MockRestaurant[] = [
@@ -315,7 +321,23 @@ function expand(brief: Brief): MockRestaurant {
   };
 }
 
-export const restaurants: MockRestaurant[] = [...detailed, ...briefs.map(expand)];
+const seen = new Map<string, number>();
+
+// Each restaurant gets a menu for its cuisine, and the first dish's photo as its cover.
+function withMenu(restaurant: MockRestaurant): MockRestaurant {
+  const turn = seen.get(restaurant.cuisine) ?? 0;
+  seen.set(restaurant.cuisine, turn + 1);
+  const menu = menuFor(restaurant.cuisine, restaurant.tags, turn);
+  return { ...restaurant, menu, imageUrl: menu[0].imageUrl };
+}
+
+function withReviews(restaurant: MockRestaurant, index: number): MockRestaurant {
+  if (restaurant.reviews.length) return restaurant;
+  const { popularDishes, priceRange, rating } = restaurant;
+  return { ...restaurant, reviews: reviewsFor(index, popularDishes, priceRange, rating) };
+}
+
+export const restaurants: MockRestaurant[] = [...detailed, ...briefs.map(expand)].map(withMenu).map(withReviews);
 
 // Restaurants that were mock data once but are not any more: the first Lisbon set, and the Bangkok
 // ones dropped when the data was refocused on Don Mueang, Bang Khen, Lak Si, Siam, Sukhumvit and
