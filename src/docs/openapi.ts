@@ -637,6 +637,7 @@ export const openApiSpec = {
           { name: 'partySize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 20 }, description: 'Only slots with at least this many seats left' },
           { name: 'price', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 4 } },
           { name: 'location', in: 'query', schema: { type: 'string', example: 'Bang Rak, Bangkok' }, description: 'A place the user typed or picked. Matches neighbourhood, city or address, ignoring case and spaces (`Laksi` finds `Lak Si`); every comma-separated part must match. Takes priority over `lat`/`lng` as the search area. An empty value is ignored.' },
+          { name: 'matchName', in: 'query', schema: { type: 'boolean', default: false }, description: 'With `true`, a restaurant whose name contains the `location` text matches too (same rules for case and spaces), for a search box that takes an area or a name.' },
           { name: 'lat', in: 'query', schema: { type: 'number', minimum: -90, maximum: 90, example: 13.7563 }, description: 'The user\'s current latitude. Used as the search centre when no `location` is given. Send together with `lng`.' },
           { name: 'lng', in: 'query', schema: { type: 'number', minimum: -180, maximum: 180, example: 100.5018 }, description: 'User longitude. Send together with `lat`.' },
           { name: 'radiusKm', in: 'query', schema: { type: 'number', minimum: 0.1, maximum: 200, default: 30 }, description: 'Search radius around `lat`/`lng` in km (default 30). Needs `lat` and `lng`. Ignored when `location` is given.' },

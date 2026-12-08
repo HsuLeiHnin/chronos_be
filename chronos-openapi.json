@@ -2006,6 +2006,15 @@
             "description": "A place the user typed or picked. Matches neighbourhood, city or address, ignoring case and spaces (`Laksi` finds `Lak Si`); every comma-separated part must match. Takes priority over `lat`/`lng` as the search area. An empty value is ignored."
           },
           {
+            "name": "matchName",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "With `true`, a restaurant whose name contains the `location` text matches too (same rules for case and spaces), for a search box that takes an area or a name."
+          },
+          {
             "name": "lat",
             "in": "query",
             "schema": {

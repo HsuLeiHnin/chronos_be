@@ -17,6 +17,8 @@ export interface SearchRestaurantsInput {
    * search area (see `near`).
    */
   location?: string;
+  /** Also keep restaurants whose name contains the whole `location` text, for a search box that takes either. */
+  matchName?: boolean;
   /**
    * The user's position. Without `location` it is the search centre: only restaurants within
    * `radiusKm` are returned. With `location` it is only used to add `distanceKm` and sort nearest first.
@@ -93,7 +95,7 @@ export class RestaurantService {
   }
 
   async search(input: SearchRestaurantsInput) {
-    const { date, time, price, location, tags, near } = input;
+    const { date, time, price, location, matchName, tags, near } = input;
     const partySize = input.partySize ?? 1;
 
     const where: Prisma.RestaurantWhereInput = {};
@@ -106,6 +108,7 @@ export class RestaurantService {
       ?.split(',')
       .map((part) => part.trim())
       .filter(Boolean);
+    const named = matchName && location ? squash(location) : '';
 
     const restaurants = await prisma.restaurant.findMany({
       where,
@@ -126,6 +129,7 @@ export class RestaurantService {
     const results = restaurants
       .filter((restaurant) => {
         if (!locationParts?.length) return true;
+        if (named && squash(restaurant.name).includes(named)) return true;
         const places = [restaurant.neighborhood, restaurant.city, restaurant.address].filter(Boolean).map((p) => squash(p!));
         return locationParts.every((part) => places.some((place) => place.includes(squash(part))));
       })

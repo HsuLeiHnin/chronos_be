@@ -81,7 +81,7 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/restaurants?date=&time=&partySize=&price=&location=&tag=&lat=&lng=&radiusKm=` | Search restaurants with open slots (`tag` = filter chips such as `Thai,Riverside`). A typed/picked `location` wins; otherwise `lat` and `lng` (the phone's GPS position) are the centre: restaurants within `radiusKm` (default 30), nearest first, with `distanceKm`. With both, `location` filters and the GPS position only sorts and adds `distanceKm` |
+| GET | `/restaurants?date=&time=&partySize=&price=&location=&matchName=&tag=&lat=&lng=&radiusKm=` | Search restaurants with open slots (`tag` = filter chips such as `Thai,Riverside`). A typed/picked `location` wins; otherwise `lat` and `lng` (the phone's GPS position) are the centre: restaurants within `radiusKm` (default 30), nearest first, with `distanceKm`. With both, `location` filters and the GPS position only sorts and adds `distanceKm`. With `matchName=true`, `location` also matches restaurant names |
 | GET | `/restaurants/:id` | Restaurant details |
 | GET | `/restaurants/:id/reviews?limit=&offset=&sort=` | Guest reviews, paged; `sort` is `newest` (default), `highest` or `lowest` |
 | GET | `/restaurants/:id/slots?date=&partySize=` | List time slots, with seats `remaining` and whether each is `bookable` |

@@ -70,6 +70,7 @@ export class RestaurantController {
       const partySize = parseOptionalInt(req.query.partySize, 'partySize', 1, 20);
       const price = parseOptionalInt(req.query.price, 'price', 1, 4);
       const location = typeof req.query.location === 'string' ? req.query.location : undefined;
+      const matchName = req.query.matchName === 'true';
       const tags = parseTags(req.query.tag);
 
       // Optional "near me" search: lat and lng go together; radiusKm only makes sense with them.
@@ -87,7 +88,7 @@ export class RestaurantController {
 
       const near = lat !== undefined && lng !== undefined ? { lat, lng, radiusKm: radiusKm ?? 30 } : undefined;
 
-      const restaurants = await this.restaurantService.search({ date, time, partySize, price, location, tags, near });
+      const restaurants = await this.restaurantService.search({ date, time, partySize, price, location, matchName, tags, near });
       res.json({ success: true, restaurants });
     } catch (error) {
       if (error instanceof AppError) {
