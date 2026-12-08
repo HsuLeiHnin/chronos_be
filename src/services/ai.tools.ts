@@ -87,6 +87,10 @@ export const functionDeclarations: FunctionDeclaration[] = [
           description:
             "The user's special request for the restaurant, short, in their words (e.g. birthday cake, high chair). Leave out if none.",
         },
+        phone: {
+          type: Type.STRING,
+          description: 'Phone number for the booking, only if the user gave one. Leave out otherwise: the app asks for it.',
+        },
       },
     },
   },
@@ -160,6 +164,8 @@ export const argSchemas = {
     // Same limits as the booking API.
     seating: z.string().trim().min(1).max(50).optional(),
     specialRequest: z.string().trim().min(1).max(500).optional(),
+    // Checked later: a number that doesn't look right is asked for again.
+    phone: z.string().trim().max(50).optional(),
   }),
   cancel_booking: z.object({ bookingId: z.string().min(1) }),
   reply: z.object({ text: z.string().trim().min(1) }),

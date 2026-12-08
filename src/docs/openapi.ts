@@ -296,6 +296,7 @@ export const openApiSpec = {
               partySize: { type: 'integer', example: 2 },
               seating: { type: 'string', nullable: true, example: 'Riverside' },
               specialRequest: { type: 'string', nullable: true, example: 'Birthday cake, please' },
+              guestPhone: { type: 'string', example: '081 234 5678', description: 'Asked in chat before the table is proposed' },
             },
           },
         },

@@ -62,6 +62,7 @@ export interface PublicAction {
     partySize: number;
     seating: string | null;
     specialRequest: string | null;
+    guestPhone: string;
   };
 }
 
@@ -73,6 +74,31 @@ const MAX_SCHEDULE_ITEMS = 15;
 // In-memory store for pending actions. Fine for one server instance; use the
 // database or Redis if you run more than one.
 const pendingActions = new Map<string, AIAction>();
+
+// A table found for a user whose phone number is still missing. The next message normally is the number.
+const waitingForPhone = new Map<string, { parameters: Record<string, unknown>; summary: string; createdAt: number }>();
+
+const TABLE_FOUND = 'I found a table. Shall I book it?';
+
+// Same rule as the booking form in the app.
+const isPhone = (text: string) => /^\+?[\d\s().-]{6,20}$/.test(text) && text.replace(/\D/g, '').length >= 7;
+
+/**
+ * The number in an answer such as "081 234 5678" or "my number is 081-234-5678". Returns null when the
+ * message is about something else, and '' when it is a number that can't be a phone number.
+ */
+function phoneFrom(message: string): string | null {
+  const found = /\+?\(?\d[\d\s().-]*/.exec(message);
+  if (!found) return null;
+
+  const number = found[0].replace(/[\s.(-]+$/, '');
+  const rest = message.replace(found[0], '').trim();
+  // Other digits or a long sentence mean a new request, as does a date.
+  if (/\d/.test(rest) || rest.length > 30 || /^\d{4}-\d{2}-\d{2}$/.test(number)) return null;
+
+  if (isPhone(number)) return number;
+  return rest ? null : '';
+}
 
 const clip = (text: string) => text.slice(0, MAX_REPLY_CHARS);
 
@@ -119,6 +145,10 @@ export class AIService {
   }
 
   async chat(userId: string, message: string, options: ChatOptions = {}): Promise<ChatResult> {
+    // The phone number is handled here, so the model can't change the table that was found.
+    const withPhone = this.answerPhone(userId, message);
+    if (withPhone) return withPhone;
+
     const timeZone = safeTimezone(options.timezone);
     const client = this.getClient();
     const context = await this.loadContext(userId, timeZone);
@@ -161,6 +191,14 @@ export class AIService {
 
     if (lastError) {
       throw this.mapLlmError(lastError);
+    }
+
+    // A number the user never typed is made up by the model, so drop it and ask.
+    const digits = (text: string) => text.replace(/\D/g, '');
+    const typed = [...(options.history ?? []).filter((turn) => turn.role === 'user').map((turn) => turn.text), message];
+    const phone = call?.args?.phone;
+    if (call?.args && typeof phone === 'string' && !typed.some((text) => digits(text).includes(digits(phone)))) {
+      delete call.args.phone;
     }
 
     return this.handleCall(userId, call, timeZone);
@@ -365,22 +403,50 @@ export class AIService {
     const { restaurant, slot } = best;
     const seating = wantedSeating ? seatingAt(restaurant.seatingOptions) : undefined;
 
+    const summary = `Book a table for ${args.partySize} at ${restaurant.name} on ${formatHuman(slot.date, timeZone)}`;
+    const parameters = {
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      timeSlotId: slot.id,
+      startTime: slot.date.toISOString(),
+      partySize: args.partySize,
+      seating: seating ?? null,
+      specialRequest: args.specialRequest ?? null,
+    };
+
+    if (args.phone && isPhone(args.phone)) {
+      waitingForPhone.delete(userId);
+      const action = this.registerAction(userId, 'search_and_book_restaurant', { ...parameters, guestPhone: args.phone }, summary);
+      return this.proposal(TABLE_FOUND, action);
+    }
+
+    waitingForPhone.set(userId, { parameters, summary, createdAt: Date.now() });
+    return plainReply(
+      `I found a table for ${args.partySize} at ${restaurant.name} on ${formatHuman(slot.date, timeZone)}. What phone number should the restaurant use?`,
+    );
+  }
+
+  /** Offers the waiting table once the user has sent a phone number; null when there is nothing to do here. */
+  private answerPhone(userId: string, message: string): ChatResult | null {
+    const waiting = waitingForPhone.get(userId);
+    if (!waiting) return null;
+
+    const phone = Date.now() - waiting.createdAt > ACTION_TTL_MS ? null : phoneFrom(message);
+
+    if (phone === '') {
+      return plainReply("That doesn't look like a phone number. Please send it again, e.g. 081 234 5678.");
+    }
+
+    waitingForPhone.delete(userId);
+    if (phone === null) return null;
+
     const action = this.registerAction(
       userId,
       'search_and_book_restaurant',
-      {
-        restaurantId: restaurant.id,
-        restaurantName: restaurant.name,
-        timeSlotId: slot.id,
-        startTime: slot.date.toISOString(),
-        partySize: args.partySize,
-        seating: seating ?? null,
-        specialRequest: args.specialRequest ?? null,
-      },
-      `Book a table for ${args.partySize} at ${restaurant.name} on ${formatHuman(slot.date, timeZone)}`,
+      { ...waiting.parameters, guestPhone: phone },
+      waiting.summary,
     );
-
-    return this.proposal('I found a table. Shall I book it?', action);
+    return this.proposal(TABLE_FOUND, action);
   }
 
   private async proposeCancelBooking(userId: string, bookingId: string, timeZone: string): Promise<ChatResult> {
@@ -486,6 +552,7 @@ export class AIService {
             seating: (parameters.seating as string | null) ?? undefined,
             specialRequest: (parameters.specialRequest as string | null) ?? undefined,
             guestName: profile.name ?? profile.email,
+            guestPhone: parameters.guestPhone as string,
             addToSchedule: true,
           },
         );
@@ -542,6 +609,7 @@ export class AIService {
           partySize: p.partySize as number,
           seating: (p.seating as string | null) ?? null,
           specialRequest: (p.specialRequest as string | null) ?? null,
+          guestPhone: p.guestPhone as string,
         },
       }),
     };
