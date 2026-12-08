@@ -49,7 +49,7 @@ change a route. To call protected endpoints, log in via `/auth/login`, click
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/auth/register` | Create an account with name, email and password (min 8 characters, with a number) |
+| POST | `/auth/register` | Create an account with name, email and password (min 8 characters, with upper and lower case letters, a number and a symbol) |
 | POST | `/auth/login` | Log in with email and password, returns a token |
 | POST | `/auth/google` | Log in or register with a Google ID token from the app |
 | POST | `/auth/logout` | End the current session |

@@ -751,7 +751,7 @@
                   "password": {
                     "type": "string",
                     "format": "password",
-                    "description": "At least 8 characters, with a number"
+                    "description": "At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol"
                   }
                 }
               }
@@ -1116,7 +1116,7 @@
                   "password": {
                     "type": "string",
                     "format": "password",
-                    "description": "At least 8 characters, with a number"
+                    "description": "At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol"
                   }
                 }
               }

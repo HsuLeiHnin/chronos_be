@@ -330,7 +330,7 @@ export const openApiSpec = {
           properties: {
             name: { type: 'string', example: 'Maya Chen' },
             email: { type: 'string', format: 'email' },
-            password: { type: 'string', format: 'password', description: 'At least 8 characters, with a number' },
+            password: { type: 'string', format: 'password', description: 'At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol' },
           },
         }),
         responses: {
@@ -430,7 +430,7 @@ export const openApiSpec = {
           required: ['token', 'password'],
           properties: {
             token: { type: 'string' },
-            password: { type: 'string', format: 'password', description: 'At least 8 characters, with a number' },
+            password: { type: 'string', format: 'password', description: 'At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol' },
           },
         }),
         responses: {
