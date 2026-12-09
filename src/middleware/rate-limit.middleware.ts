@@ -115,14 +115,6 @@ export const profileUpdateLimiter = limiter({
   failuresOnly: true,
 });
 
-export const avatarUploadLimiter = limiter({
-  name: 'avatar-upload',
-  windowMs: HOUR,
-  limit: 20,
-  message: 'Too many photo uploads. Please try again later.',
-  key: byUser,
-});
-
 // ---------------------------------------------------------------------------
 // AI assistant
 // ---------------------------------------------------------------------------

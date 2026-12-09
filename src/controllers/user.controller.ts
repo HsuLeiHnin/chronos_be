@@ -52,60 +52,6 @@ export class UserController {
     }
   }
 
-  async uploadAvatar(req: AuthRequest, res: Response): Promise<void> {
-    try {
-      if (!req.userId) {
-        throw new AppError(401, 'Authentication required');
-      }
-
-      const user = await this.userService.setAvatar(req.userId, req.file);
-      res.json({ success: true, user });
-    } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({ success: false, message: error.message });
-        return;
-      }
-      throw error;
-    }
-  }
-
-  async getAvatar(req: AuthRequest, res: Response): Promise<void> {
-    try {
-      if (!req.userId) {
-        throw new AppError(401, 'Authentication required');
-      }
-
-      const avatar = await this.userService.getAvatar(req.userId);
-
-      // `no-cache` still lets the app keep a copy, but it must check it first (ETag).
-      res.set({ 'Content-Type': avatar.contentType, 'Cache-Control': 'private, no-cache' });
-      res.send(Buffer.from(avatar.data));
-    } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({ success: false, message: error.message });
-        return;
-      }
-      throw error;
-    }
-  }
-
-  async deleteAvatar(req: AuthRequest, res: Response): Promise<void> {
-    try {
-      if (!req.userId) {
-        throw new AppError(401, 'Authentication required');
-      }
-
-      await this.userService.removeAvatar(req.userId);
-      res.json({ success: true, message: 'Profile picture removed' });
-    } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({ success: false, message: error.message });
-        return;
-      }
-      throw error;
-    }
-  }
-
   async deleteAccount(req: AuthRequest, res: Response): Promise<void> {
     try {
       if (!req.userId) {

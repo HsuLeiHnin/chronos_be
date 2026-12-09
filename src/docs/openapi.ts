@@ -79,13 +79,6 @@ export const openApiSpec = {
             type: 'boolean',
             description: 'False for accounts that only use Google. Their email cannot be changed, so hide the password field.',
           },
-          avatarUrl: {
-            type: 'string',
-            nullable: true,
-            example: '/users/me/avatar?v=1764406256000',
-            description:
-              'Path of the profile picture, relative to the API address (null when there is none). Fetch it with the bearer token; `v` changes when the picture does.',
-          },
           createdAt: { type: 'string', format: 'date-time' },
         },
       },
@@ -523,62 +516,6 @@ export const openApiSpec = {
         security: authed,
         responses: {
           200: ok('Account deleted', success({ message: message('Account deleted successfully') })),
-          401: error('Unauthenticated'),
-        },
-      },
-    },
-    '/users/me/avatar': {
-      get: {
-        tags: ['Users'],
-        summary: 'Download the profile picture',
-        description:
-          'Needs the bearer token, so load it with an Authorization header (for example the `headers` option of the image component). Supports ETag.',
-        security: authed,
-        responses: {
-          200: {
-            description: 'The image',
-            content: {
-              'image/jpeg': { schema: { type: 'string', format: 'binary' } },
-              'image/png': { schema: { type: 'string', format: 'binary' } },
-              'image/webp': { schema: { type: 'string', format: 'binary' } },
-            },
-          },
-          401: error('Unauthenticated'),
-          404: error('No profile picture'),
-        },
-      },
-      put: {
-        tags: ['Users'],
-        summary: 'Upload or replace the profile picture',
-        description:
-          'Multipart form with one file in the field `avatar`: JPEG, PNG or WebP, at most 512 KB. Shrink it in the app first (around 512 px). The file type is checked from its content.',
-        security: authed,
-        requestBody: {
-          required: true,
-          content: {
-            'multipart/form-data': {
-              schema: {
-                type: 'object',
-                required: ['avatar'],
-                properties: { avatar: { type: 'string', format: 'binary' } },
-              },
-            },
-          },
-        },
-        responses: {
-          200: ok('Updated profile (see `avatarUrl`)', success({ user: ref('User') })),
-          400: error('No file, or not a JPEG, PNG or WebP image'),
-          401: error('Unauthenticated'),
-          413: error('Image larger than 512 KB'),
-          429: error('Too many uploads (20 per hour)'),
-        },
-      },
-      delete: {
-        tags: ['Users'],
-        summary: 'Remove the profile picture',
-        security: authed,
-        responses: {
-          200: ok('Removed (also fine if there was none)', success({ message: message('Profile picture removed') })),
           401: error('Unauthenticated'),
         },
       },

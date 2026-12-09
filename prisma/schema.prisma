@@ -22,15 +22,12 @@ model User {
 
   passwordResetTokens PasswordResetToken[]
   emailVerificationCodes EmailVerificationCode[]
-  avatar              UserAvatar?
   events              Event[]
   bookings            Booking[]
 
   @@map("users")
 }
 
-// The profile picture lives in its own table so ordinary user queries
-// (login, auth checks) never load the image bytes.
 model EmailVerificationCode {
   id        String   @id @default(uuid())
   userId    String
@@ -45,16 +42,6 @@ model EmailVerificationCode {
 
   @@index([userId])
   @@map("email_verification_codes")
-}
-
-model UserAvatar {
-  userId      String   @id
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  data        Bytes
-  contentType String
-  updatedAt   DateTime @updatedAt
-
-  @@map("user_avatars")
 }
 
 model PasswordResetToken {
