@@ -325,6 +325,10 @@ export const openApiSpec = {
       post: {
         tags: ['Auth'],
         summary: 'Create an account with name, email and password',
+        description:
+          'The account starts unverified and there is no token yet. A 6-digit code is emailed (valid for 15 minutes); ' +
+          'confirm it with `/auth/verify-email` to get the token. Signing up again with an email that was never verified ' +
+          'replaces that earlier sign-up and sends a new code.',
         requestBody: jsonBody({
           type: 'object',
           required: ['name', 'email', 'password'],
@@ -335,7 +339,7 @@ export const openApiSpec = {
           },
         }),
         responses: {
-          201: ok('Account created', ref('Token')),
+          201: ok('Account created, code emailed', success({ verificationRequired: { type: 'boolean', example: true } })),
           400: error('Missing or invalid field (e.g. password too weak)'),
           409: error('Email already registered'),
           429: error('Too many sign-ups from this network (10 per hour)'),
@@ -358,7 +362,50 @@ export const openApiSpec = {
           200: ok('Logged in', ref('Token')),
           400: error('Missing email or password'),
           401: error('Invalid email or password'),
+          403: error('The email is not verified yet. A new code is emailed (at most one a minute); confirm it with `/auth/verify-email`'),
           429: error('Too many failed attempts (10 per 15 minutes per network and per email)'),
+        },
+      },
+    },
+    '/auth/verify-email': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Confirm the emailed code and sign in',
+        description:
+          'Sent after sign-up or after a login that answered 403. The code is 6 digits, valid for 15 minutes, and stops ' +
+          'working after 5 wrong guesses (ask for a new one with `/auth/resend-verification`).',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['email', 'code'],
+          properties: {
+            email: { type: 'string', format: 'email' },
+            code: { type: 'string', example: '482915', description: '6 digits' },
+          },
+        }),
+        responses: {
+          200: ok('Verified and logged in', ref('Token')),
+          400: error('Wrong code, expired code, or invalid field'),
+          409: error('The email is already verified'),
+          429: error('Too many wrong codes'),
+        },
+      },
+    },
+    '/auth/resend-verification': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Email a new verification code',
+        description:
+          'Always returns the same response whether or not the email has an unverified account. A new code is not sent ' +
+          'if one was sent in the last minute. Only the newest code works.',
+        requestBody: jsonBody({
+          type: 'object',
+          required: ['email'],
+          properties: { email: { type: 'string', format: 'email' } },
+        }),
+        responses: {
+          200: ok('Request accepted', success({})),
+          400: error('Missing or invalid email'),
+          429: error('Too many requests (10 per 15 minutes per network, 6 per hour per email)'),
         },
       },
     },

@@ -684,6 +684,11 @@
                 "type": "string",
                 "nullable": true,
                 "example": "Birthday cake, please"
+              },
+              "guestPhone": {
+                "type": "string",
+                "example": "081 234 5678",
+                "description": "Asked in chat before the table is proposed"
               }
             }
           }
@@ -728,6 +733,7 @@
           "Auth"
         ],
         "summary": "Create an account with name, email and password",
+        "description": "The account starts unverified and there is no token yet. A 6-digit code is emailed (valid for 15 minutes); confirm it with `/auth/verify-email` to get the token. Signing up again with an email that was never verified replaces that earlier sign-up and sends a new code.",
         "requestBody": {
           "required": true,
           "content": {
@@ -760,11 +766,21 @@
         },
         "responses": {
           "201": {
-            "description": "Account created",
+            "description": "Account created, code emailed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Token"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "verificationRequired": {
+                      "type": "boolean",
+                      "example": true
+                    }
+                  }
                 }
               }
             }
@@ -863,8 +879,160 @@
               }
             }
           },
+          "403": {
+            "description": "The email is not verified yet. A new code is emailed (at most one a minute); confirm it with `/auth/verify-email`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many failed attempts (10 per 15 minutes per network and per email)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/verify-email": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Confirm the emailed code and sign in",
+        "description": "Sent after sign-up or after a login that answered 403. The code is 6 digits, valid for 15 minutes, and stops working after 5 wrong guesses (ask for a new one with `/auth/resend-verification`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "code"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "code": {
+                    "type": "string",
+                    "example": "482915",
+                    "description": "6 digits"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified and logged in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong code, expired code, or invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The email is already verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Email a new verification code",
+        "description": "Always returns the same response whether or not the email has an unverified account. A new code is not sent if one was sent in the last minute. Only the newest code works.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests (10 per 15 minutes per network, 6 per hour per email)",
             "content": {
               "application/json": {
                 "schema": {

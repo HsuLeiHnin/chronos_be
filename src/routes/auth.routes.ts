@@ -6,13 +6,17 @@ import {
   googleLoginLimiter,
   loginLimiters,
   registerLimiter,
+  resendVerificationLimiters,
   resetPasswordLimiter,
+  verifyEmailLimiters,
 } from '../middleware/rate-limit.middleware';
 
 const router = Router();
 const authController = new AuthController();
 
 router.post('/register', registerLimiter, authController.register.bind(authController));
+router.post('/verify-email', ...verifyEmailLimiters, authController.verifyEmail.bind(authController));
+router.post('/resend-verification', ...resendVerificationLimiters, authController.resendVerification.bind(authController));
 router.post('/login', ...loginLimiters, authController.login.bind(authController));
 router.post('/google', googleLoginLimiter, authController.googleLogin.bind(authController));
 router.post('/logout', authController.logout.bind(authController));

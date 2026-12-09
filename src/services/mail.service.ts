@@ -28,6 +28,36 @@ async function send(to: string, subject: string, text: string, html: string): Pr
 }
 
 export class MailService {
+  async sendVerificationCode(to: string, name: string | null, code: string, validForMinutes: number): Promise<void> {
+    const greeting = name ? `Hi ${name},` : 'Hi,';
+
+    if (!config.resendApiKey) {
+      console.warn('[mail] RESEND_API_KEY is not set, so the verification email was not sent.');
+
+      // Lets development flows be tested without email. Never done in production.
+      if (config.nodeEnv !== 'production') {
+        console.log(`[dev] Verification code for ${to}: ${code}`);
+      }
+      return;
+    }
+
+    const text =
+      `${greeting}\n\n` +
+      `Your Chronos verification code is ${code}\n\n` +
+      `Type it into the app to finish creating your account. It expires in ${validForMinutes} minutes. ` +
+      `If you did not sign up, you can ignore this email.\n\n` +
+      `Chronos`;
+
+    const html =
+      `<p>${escapeHtml(greeting)}</p>` +
+      `<p>Your Chronos verification code is</p>` +
+      `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${escapeHtml(code)}</p>` +
+      `<p>Type it into the app to finish creating your account. It expires in ${validForMinutes} minutes. ` +
+      `If you did not sign up, you can ignore this email.</p><p>Chronos</p>`;
+
+    await send(to, `${code} is your Chronos verification code`, text, html);
+  }
+
   async sendPasswordReset(to: string, name: string | null, token: string, validForMinutes: number): Promise<void> {
     const link = buildResetLink(token);
     const greeting = name ? `Hi ${name},` : 'Hi,';

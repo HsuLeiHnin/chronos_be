@@ -11,6 +11,15 @@ const registerSchema = z.object({
   password: passwordSchema,
 });
 
+const verifyEmailSchema = z.object({
+  email: z.email('must be a valid email'),
+  code: z.string().trim().regex(/^\d{6}$/, 'must be 6 digits'),
+});
+
+const resendVerificationSchema = z.object({
+  email: z.email('must be a valid email'),
+});
+
 const resetPasswordSchema = z.object({
   token: z.string().min(1, 'is required'),
   password: passwordSchema,
@@ -23,8 +32,39 @@ export class AuthController {
     try {
       const { name, email, password } = parseBody(registerSchema, req.body);
 
-      const token = await this.authService.register(name, email, password);
-      res.status(201).json({ success: true, token });
+      await this.authService.register(name, email, password);
+      // No token yet: the account is only usable after the emailed code is confirmed.
+      res.status(201).json({ success: true, verificationRequired: true });
+    } catch (error) {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async verifyEmail(req: Request, res: Response): Promise<void> {
+    try {
+      const { email, code } = parseBody(verifyEmailSchema, req.body);
+
+      const token = await this.authService.verifyEmail(email, code);
+      res.json({ success: true, token });
+    } catch (error) {
+      if (error instanceof AppError) {
+        res.status(error.statusCode).json({ success: false, message: error.message });
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async resendVerification(req: Request, res: Response): Promise<void> {
+    try {
+      const { email } = parseBody(resendVerificationSchema, req.body);
+
+      await this.authService.resendVerification(email);
+      res.json({ success: true });
     } catch (error) {
       if (error instanceof AppError) {
         res.status(error.statusCode).json({ success: false, message: error.message });

@@ -76,6 +76,18 @@ export const forgotPasswordLimiters = [
   limiter({ name: 'forgot-email', windowMs: HOUR, limit: 3, message: TOO_MANY_ATTEMPTS, key: byEmail }),
 ];
 
+// Wrong codes only: someone typing the right code is never blocked.
+export const verifyEmailLimiters = [
+  limiter({ name: 'verify-ip', windowMs: 15 * MINUTE, limit: 20, message: TOO_MANY_ATTEMPTS, key: byIp, failuresOnly: true }),
+  limiter({ name: 'verify-email', windowMs: 15 * MINUTE, limit: 10, message: TOO_MANY_ATTEMPTS, key: byEmail, failuresOnly: true }),
+];
+
+// Always answers 200, so every request counts. Keeps email spam in check.
+export const resendVerificationLimiters = [
+  limiter({ name: 'resend-ip', windowMs: 15 * MINUTE, limit: 10, message: TOO_MANY_ATTEMPTS, key: byIp }),
+  limiter({ name: 'resend-email', windowMs: HOUR, limit: 6, message: TOO_MANY_ATTEMPTS, key: byEmail }),
+];
+
 export const resetPasswordLimiter = limiter({
   name: 'reset-password',
   windowMs: 15 * MINUTE,
